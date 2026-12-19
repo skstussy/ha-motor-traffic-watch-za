@@ -1,0 +1,91 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Motor Traffic Watch ZA",
+        "description": "All times use SAST. Keys are checked on the first request. See Settings in the card for status. Blank key fields keep saved keys during configuration.",
+        "data": {
+          "tomtom": "TomTom application key",
+          "itraffic": "i-TRAFFIC developer key",
+          "incidents": "Incident provider",
+          "authorized": "I have permission to use the i-TRAFFIC API",
+          "cameras": "Discover cameras • I have explicit image display rights",
+          "radius": "Home radius (1–45 km)",
+          "interval": "Routes and flow (minutes)",
+          "incident_interval": "Reports and camera discovery (minutes)",
+          "history": "Keep 28-day statistics • I have retention rights",
+          "notify": "Companion action, e.g. notify.mobile_app_phone",
+          "alerts": "Send Companion notifications",
+          "quiet_start": "Quiet hours from (HH:MM)",
+          "quiet_end": "Quiet hours to (HH:MM)",
+          "morning": "Morning summary (HH:MM)",
+          "afternoon": "Afternoon summary (HH:MM)",
+          "routing_limit": "Monthly routing cap",
+          "flow_limit": "Monthly flow cap",
+          "incidents_limit": "Monthly TomTom incident cap",
+          "search_limit": "Monthly search cap"
+        }
+      }
+    },
+    "error": {
+      "missing": "Add the selected provider’s key or choose none for map only.",
+      "permission": "Confirm i-TRAFFIC authorisation and enter the developer key.",
+      "invalid": "Use 24-hour HH:MM times and a notify.mobile_app_… action.",
+      "location": "Set Home Assistant’s location to South Africa first."
+    },
+    "abort": {
+      "single_instance_allowed": "Already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Motor Traffic Watch ZA",
+        "description": "All times use SAST. Keys are checked on the first request. See Settings in the card for status. Blank key fields keep saved keys during configuration.",
+        "data": {
+          "tomtom": "TomTom application key",
+          "itraffic": "i-TRAFFIC developer key",
+          "incidents": "Incident provider",
+          "authorized": "I have permission to use the i-TRAFFIC API",
+          "cameras": "Discover cameras • I have explicit image display rights",
+          "radius": "Home radius (1–45 km)",
+          "interval": "Routes and flow (minutes)",
+          "incident_interval": "Reports and camera discovery (minutes)",
+          "history": "Keep 28-day statistics • I have retention rights",
+          "notify": "Companion action, e.g. notify.mobile_app_phone",
+          "alerts": "Send Companion notifications",
+          "quiet_start": "Quiet hours from (HH:MM)",
+          "quiet_end": "Quiet hours to (HH:MM)",
+          "morning": "Morning summary (HH:MM)",
+          "afternoon": "Afternoon summary (HH:MM)",
+          "routing_limit": "Monthly routing cap",
+          "flow_limit": "Monthly flow cap",
+          "incidents_limit": "Monthly TomTom incident cap",
+          "search_limit": "Monthly search cap",
+          "remove_tt": "Forget TomTom key",
+          "remove_za": "Forget i-TRAFFIC key"
+        }
+      }
+    },
+    "error": {
+      "missing": "Add the selected provider’s key or choose none for map only.",
+      "permission": "Confirm i-TRAFFIC authorisation and enter the developer key.",
+      "invalid": "Use 24-hour HH:MM times and a notify.mobile_app_… action.",
+      "location": "Set Home Assistant’s location to South Africa first."
+    }
+  },
+  "device_automation": {
+    "trigger_type": {
+      "accident": "Accident near a route",
+      "closure": "Road closure near a route",
+      "threshold": "Travel threshold exceeded",
+      "worsening": "Traffic has worsened",
+      "normal": "Traffic returned to normal",
+      "departure": "Recommended departure time",
+      "morning": "Morning summary",
+      "afternoon": "Afternoon summary",
+      "nearby": "Incident near home",
+      "disruption": "Other disruption near a route"
+    }
+  }
+}

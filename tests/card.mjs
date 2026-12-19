@@ -1,0 +1,264 @@
+import { chromium } from "playwright-core";
+import fs from "node:fs";
+import assert from "node:assert/strict";
+
+const component = "custom_components/motor_traffic_watch_za";
+const browser = await chromium.launch({
+  channel: process.env.CHROME_CHANNEL || "chrome",
+});
+try {
+  const page = await browser.newPage({
+    viewport: { width: 1170, height: 1170 },
+    deviceScaleFactor: 1,
+  });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.route("http://localhost:7824/**", (r) =>
+    r.fulfill({
+      contentType: "text/html",
+      body: '<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#071224;padding:10px;font:14px system-ui;color:#c0d4ed}aside{text-align:center;padding:4px 0 12px;font-weight:700;letter-spacing:2px}</style><aside>ILLUSTRATIVE TEST DATA · NO LIVE FEED</aside><motor-traffic-watch-za></motor-traffic-watch-za>',
+    }),
+  );
+  await page.goto("http://localhost:7824/");
+  await page.addScriptTag({
+    path: component + "/www/motor-traffic-watch-za.js",
+  });
+  const mark = fs.readFileSync("frontend/mark.svg", "utf8");
+  const shots = process.env.SCREENSHOTS === "1";
+  if (shots) {
+    fs.mkdirSync(component + "/brand", { recursive: true });
+    for (const n of [256, 512]) {
+      const data = await page.evaluate(
+        async ({ mark, n }) => {
+          const img = new Image();
+          img.src =
+            "data:image/svg+xml;charset=utf-8," + encodeURIComponent(mark);
+          await img.decode();
+          const c = document.createElement("canvas");
+          c.width = c.height = n;
+          c.getContext("2d").drawImage(img, 0, 0, n, n);
+          return c.toDataURL().split(",")[1];
+        },
+        { mark, n },
+      );
+      fs.writeFileSync(
+        component + "/brand/icon" + (n === 512 ? "@2x" : "") + ".png",
+        Buffer.from(data, "base64"),
+      );
+    }
+  }
+  await page.evaluate((shots) => {
+    Date.now = () => Date.parse("2026-12-08T07:18:00+02:00");
+    const now = Date.now() / 1000;
+    const home = [-33.924, 18.491];
+    const events = [
+      ["Accident", "N1", "Near Century City", [-33.894, 18.507]],
+      ["Lane closure", "M5", "Black River Parkway", [-33.936, 18.482]],
+      ["Roadworks", "N2", "Near the airport approach", [-33.969, 18.571]],
+    ].map(([kind, road, location, point], i) => ({
+      id: "e" + i,
+      point,
+      road,
+      location,
+      km: [3.6, 1.6, 8.9][i],
+      kind,
+      source: "Test fixture",
+      severity: "Moderate",
+      status: "Illustrative",
+      description: "Example for layout testing",
+      verification: "Test only",
+    }));
+    const makeRoute = (name, km, minutes, speed, level, line, i) => ({
+      name,
+      km,
+      minutes,
+      speed,
+      level,
+      line,
+      id: "r" + i,
+      alternatives: [],
+      origin: null,
+      destination: line.at(-1),
+      arrival: new Date((now + minutes * 60) * 1000).toISOString(),
+      at: now,
+      leave: i ? "2026-12-08T07:28:00+02:00" : "2026-12-08T07:21:00+02:00",
+      delay: i ? 2 : 9,
+      normal: i ? 16 : 21,
+      baseline: "Historic",
+      start: "06:00",
+      end: "10:00",
+      depart: "07:30",
+      days: [0, 1, 2, 3, 4],
+      threshold: 45,
+      events: i ? [events[2]] : [],
+    });
+    const routes = [
+      makeRoute(
+        "Home to work",
+        18,
+        30,
+        36,
+        "Moderate",
+        [
+          home,
+          [-33.918, 18.481],
+          [-33.916, 18.472],
+          [-33.914, 18.464],
+          [-33.916, 18.452],
+          [-33.918, 18.439],
+          [-33.919, 18.425],
+        ],
+        0,
+      ),
+      makeRoute(
+        "Airport run",
+        16,
+        18,
+        53,
+        "Free flow",
+        [
+          home,
+          [-33.946, 18.485],
+          [-33.952, 18.514],
+          [-33.958, 18.547],
+          [-33.97, 18.583],
+          [-33.967, 18.594],
+        ],
+        1,
+      ),
+    ];
+    const roads = ["N1", "N2", "M5"].map((name, i) => ({
+      name,
+      point: null,
+      id: "h" + i,
+      status: ["Heavy", "Free flow", "Moderate"][i],
+      count: 1,
+      speed: [37, 95, 63][i],
+    }));
+    roads[0].line = [
+      [-33.913, 18.478],
+      [-33.908, 18.49],
+      [-33.902, 18.501],
+      [-33.894, 18.507],
+      [-33.887, 18.53],
+    ];
+    roads[0].level = "Heavy";
+    const data = (window.data = {
+      home,
+      events,
+      routes,
+      roads,
+      radius: 10,
+      covered: true,
+      checked: now,
+      last: now,
+      errors: [],
+      cameras: [],
+      favourites: [],
+      provider: "tomtom",
+      routing: true,
+      stats: {
+        routes: {
+          r0: {
+            count: 42,
+            average: 29,
+            best: "06",
+            lost: 78,
+            hours: { "06": 24, "07": 32, "08": 30 },
+            days: { Mon: 31, Tue: 27 },
+            dates: { "2026-12-08": 28 },
+          },
+        },
+        roads: { N1: 4, N2: 3 },
+      },
+      history: true,
+      version: "1.0.0",
+      usage: ["Routing", "Incidents", "Flow", "Search"].map((name, i) => ({
+        name,
+        used: 40 + i,
+        remaining: 1200,
+        interval: i === 3 ? null : 10,
+        status: "Available",
+      })),
+    });
+    const c = (window.card = document.querySelector("motor-traffic-watch-za"));
+    c.setConfig({ tiles: shots, theme: "dark" });
+    c.hass = {
+      callWS: async (msg) => {
+        window.last = msg;
+        if (msg.action === "route")
+          data.routes.push({
+            ...msg.item,
+            id: "new",
+            error: "Outside schedule",
+            level: "Unknown",
+          });
+        return data;
+      },
+    };
+  }, shots);
+  page.setDefaultTimeout(5000);
+  const click = (key) =>
+    page
+      .locator('[data-do="' + key + '"]')
+      .first()
+      .click();
+  const snap = async (name) => {
+    if (shots) {
+      await page.waitForTimeout(1100);
+      await page.screenshot({ path: "docs/" + name + ".png", fullPage: true });
+    }
+  };
+  await page.locator("nav").waitFor();
+  await snap("overview");
+  await click("tab:1");
+  await page.locator("[name=query]").fill("-33.92,18.48");
+  await page.locator("#search button").click();
+  await click("route:here");
+  await page.locator("[name=name]").fill("School");
+  await page.locator("#route button.primary").click();
+  assert.equal(
+    await page.evaluate(() => window.last.item.destination[1]),
+    18.48,
+  );
+  await snap("routes");
+  await click("tab:3");
+  await page.locator("summary").first().click();
+  await click("pin:0");
+  await click("tab:4");
+  await click("tab:5");
+  await click("tab:6");
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.evaluate(() => {
+    window.card.setConfig({ tab: "Settings", theme: "light", tiles: false });
+  });
+  await snap("usage");
+  for (const i of [1, 2, 3, 4, 5, 6, 0]) {
+    await click("tab:" + i);
+    assert.equal(
+      await page.evaluate(
+        () => card.main.scrollWidth <= card.main.clientWidth + 2,
+      ),
+      true,
+      "overflow on " + i,
+    );
+  }
+  await page.evaluate((shots) => {
+    data.routes.pop();
+    card.setConfig({ theme: "dark", tiles: shots });
+  }, shots);
+  if (shots) await snap("mobile");
+  await page.evaluate(() => {
+    card.hass = {
+      callWS: async () => {
+        throw Error("Unavailable");
+      },
+    };
+    return card.read();
+  });
+  await page.getByText(/Traffic unavailable/).waitFor();
+  assert.deepEqual(errors, []);
+  console.log("Card passed · tabs, forms, map, mobile overflow, offline");
+} finally {
+  await browser.close();
+}

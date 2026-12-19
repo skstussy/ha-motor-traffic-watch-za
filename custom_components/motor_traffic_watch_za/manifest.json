@@ -1,0 +1,20 @@
+{
+  "domain": "motor_traffic_watch_za",
+  "name": "Motor Traffic Watch ZA",
+  "codeowners": [
+    "@skstussy"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "frontend",
+    "http",
+    "websocket_api"
+  ],
+  "documentation": "https://github.com/skstussy/ha-motor-traffic-watch-za",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/skstussy/ha-motor-traffic-watch-za/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "1.0.0"
+}

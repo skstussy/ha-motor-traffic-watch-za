@@ -1,0 +1,17 @@
+{
+  "name": "ha-motor-traffic-watch-za",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "test": "node tests/card.mjs"
+  },
+  "dependencies": {
+    "leaflet": "1.9.4"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "playwright-core": "1.57.0",
+    "prettier": "3.7.4"
+  }
+}
