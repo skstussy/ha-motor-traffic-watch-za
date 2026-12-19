@@ -1,10 +1,12 @@
 {
   "domain": "motor_traffic_watch_za",
   "name": "Motor Traffic Watch ZA",
+  "categories": ["vehicles_transport"],
   "codeowners": [
     "@skstussy"
   ],
   "config_flow": true,
+  "connectivity": ["cloud"],
   "dependencies": [
     "frontend",
     "http",

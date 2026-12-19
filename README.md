@@ -44,12 +44,11 @@ Keys stay in the HA config entry and HTTPS provider calls. Protect your config, 
 Run from the repository root with Python 3.14, Node 24 and Chrome installed. Use a clean virtual environment.
 
 ```sh
-python -m pip install pytest aiohttp ruff==0.17.8
+python -m pip install pytest ruff==0.17.8 homeassistant==2026.12.2 home-assistant-frontend==20261125.5
 python -m pytest -q
 npm ci
 npm run build
 npm test
-python -m pip install homeassistant==2026.12.2 home-assistant-frontend==20261125.5
 python tests/ha_smoke.py
 ruff check custom_components tests tools
 python tools/release.py

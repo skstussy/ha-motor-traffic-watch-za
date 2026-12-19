@@ -2,7 +2,11 @@
 
 from pathlib import Path
 
+from homeassistant.helpers import config_validation as cv
+
 from .const import DOMAIN, VERSION
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 PLATFORMS = ["sensor", "binary_sensor"]
 
