@@ -2,7 +2,7 @@
 
 DOMAIN = "motor_traffic_watch_za"
 NAME = "Motor Traffic Watch ZA"
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 DEFAULTS = dict(
     incidents="tomtom",
     radius=20,

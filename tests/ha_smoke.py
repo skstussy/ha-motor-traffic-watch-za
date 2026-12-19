@@ -142,6 +142,36 @@ async def run(path):
         await c.edit("delete_route", {"id": c.data["routes"][0]["id"]})
         await hass.async_block_till_done()
         assert not any("disruption" in e for e in hass.states.async_entity_ids("binary_sensor"))
+        sensor = "sensor.motor_traffic_watch_za_active_road_closures"
+        assert hass.states.get(sensor).state == "unavailable"
+        c.cfg["incidents"] = "tomtom"
+        line = [[-33.92, 18.42], [-33.93, 18.42]]
+        closure = dict(
+            kind="Road closure",
+            source="TomTom",
+            id="tt1",
+            severity="Major",
+            km=0,
+            road="R1",
+            line=line,
+            point=line[0],
+            location="A to B",
+            endpoints=["A", "B"],
+            route_numbers=["R1"],
+        )
+        reverse = dict(closure, id="tt2", line=line[::-1], point=line[-1], endpoints=["B", "A"])
+        c.tom.nearby = AsyncMock(return_value=[closure, reverse])
+        await c.async_refresh()
+        await hass.async_block_till_done()
+        state = hass.states.get(sensor)
+        assert state.state == "1", state
+        assert state.attributes["reports"] == 2
+        assert state.attributes["additional_reports"] == 1
+        assert len(c.data["events"]) == 2
+        c.tom.nearby.return_value = []
+        await c.async_refresh()
+        await hass.async_block_till_done()
+        assert hass.states.get(sensor).state == "0"
         options = hass.config_entries.options
         form = await options.async_init(entry.entry_id)
         result = await options.async_configure(
@@ -152,7 +182,7 @@ async def run(path):
         assert entry.runtime_data.data["radius"] == 14
         assert await hass.config_entries.async_unload(entry.entry_id)
         assert DOMAIN not in hass.data
-        print("HA config flow, entities, route lifecycle and unload passed")
+        print("HA config flow, entities, closure counts, route lifecycle and unload passed")
     finally:
         await hass.async_stop(force=True)
 

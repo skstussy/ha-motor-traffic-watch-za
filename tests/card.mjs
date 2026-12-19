@@ -193,7 +193,7 @@ try {
             error: "Outside schedule",
             level: "Unknown",
           });
-        return data;
+        return { ...data };
       },
     };
   }, shots);
@@ -248,6 +248,33 @@ try {
     card.setConfig({ theme: "dark", tiles: shots });
   }, shots);
   if (shots) await snap("mobile");
+  await page.evaluate(() => {
+    data.checked += 60;
+    data.closures = {
+      sections: 1,
+      reports: 2,
+      additional_reports: 1,
+      repeated_ids: 0,
+      probable_reports: 1,
+      certain_reports: 1,
+    };
+    for (const id of ["a", "b"])
+      data.events.push({ ...data.events[0], kind: "Road closure", id });
+    return card.read();
+  });
+  assert.equal(
+    await page.locator('[data-do="tab:3:closures"] b').innerText(),
+    "1",
+  );
+  await click("tab:3:closures");
+  assert.equal(
+    await page.locator("[name=filter]").inputValue(),
+    "Road closure",
+  );
+  await page.getByText(/1 closed road section .* 2 closure reports/).waitFor();
+  assert.equal(await page.locator("details").count(), 2);
+  await click("tab:3");
+  assert.equal(await page.locator("[name=filter]").inputValue(), "All");
   await page.evaluate(() => {
     card.hass = {
       callWS: async () => {

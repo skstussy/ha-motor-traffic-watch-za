@@ -76,6 +76,8 @@ Open **Settings → Devices & services → Add integration → Motor Traffic Wat
 
 Submit the form. Refresh your browser or Companion frontend, edit a dashboard, choose **Add card → Motor Traffic Watch ZA** and save. The card loads automatically. No YAML is needed.
 
+For a dedicated sidebar dashboard, choose **Settings → Dashboards → Add dashboard** and set the URL to `dashboard-motor-traffic-za`. The default slug `motor-traffic-watch-za` conflicts with the card's static files and can fail on refresh. Enable **Admin-only** if you want to limit who can open this dashboard. Add the card to a panel view and refresh the page to verify it loads.
+
 ### 4. Verify all four services
 
 Saving the form checks the settings. Each API checks the key on its first request. Use an administrator account for the following tests, then open the card’s **Settings** tab to check request counts and status.
@@ -86,6 +88,14 @@ Saving the form checks the settings. Each API checks the key on its first reques
 4. **Flow** · Tap a point on a nearby major road, select **Watch segment**, name it and save. Look for a speed in **Favourite roads**. Saving just a road name without coordinates does not request flow data.
 
 **Idle** means the product hasn’t been called yet. For **HTTP 401/403**, verify the copied key and assigned products, then check **Retry after**. For **Rate limited** or **Local cap reached**, review both usage displays before changing limits. See [troubleshooting](docs/troubleshooting.md) and [Companion notifications](docs/guide.md#notifications-and-automations).
+
+### How are active road closures counted?
+
+Version 1.0.0 counts every current road closure report within the configured radius. TomTom can report opposite directions under different IDs. A high count can also include closures marked **probable**. A report describes the provider's assessment, not a verified road inspection.
+
+In the local 1.0.1 build, **Active road closures** and the **Closed sections** tile count estimated affected sections. Each refresh counts repeated IDs from the same provider once. TomTom reports with different IDs can share a section when both endpoint names match in either order, route numbers agree where supplied, and the mapped paths match within 120 metres at their ends and sampled points. Separate nearby roads can still be difficult to distinguish. Reports without enough information stay separate.
+
+Select **Closed sections** to compare the section count with the individual reports on **Incidents**. The sensor attributes include `reports`, `repeated_ids`, `additional_reports` grouped by section, `probable_reports`, `certain_reports` and `radius_km`. Both probable and certain reports contribute to the count. Maps, alerts and history keep the original reports. An unavailable feed gives an unavailable sensor.
 
 ## Request an i-TRAFFIC key and camera permission
 

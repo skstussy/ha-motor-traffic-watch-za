@@ -1,0 +1,77 @@
+"""Synthetic closure data exercises the same path as a provider refresh."""
+
+from copy import deepcopy
+
+import pytest
+
+from custom_components.motor_traffic_watch_za.closures import summarize_closures
+from custom_components.motor_traffic_watch_za.providers import tomtom_events
+
+A = [-33.92, 18.42]
+B = [-33.93, 18.42]
+
+
+def report(key="1", reverse=False, offset=0):
+    line = [[lat, lon + offset] for lat, lon in [A, B]]
+    properties = {
+        "id": key,
+        "iconCategory": 8,
+        "events": [{"description": "Closed"}],
+        "from": "South" if reverse else "North",
+        "to": " NORTH " if reverse else "South",
+        "roadNumbers": ["R1"],
+        "probabilityOfOccurrence": "certain" if reverse else "probable",
+    }
+    coords = [p[::-1] for p in (line[::-1] if reverse else line)]
+    item = {"properties": properties, "geometry": {"coordinates": coords}}
+    return tomtom_events({"incidents": [item]}, A, 20)[0]
+
+
+def test_count_directions_once_without_changing_reports():
+    events = [
+        report(),
+        report("2", True, 0.0002),
+        report(),
+        dict(report("3"), kind="Lane closure"),
+    ]
+    saved = deepcopy(events)
+    expected = {
+        "sections": 1,
+        "reports": 3,
+        "repeated_ids": 1,
+        "additional_reports": 1,
+        "certain_reports": 1,
+        "probable_reports": 2,
+    }
+    assert summarize_closures(events) == expected
+    assert summarize_closures(events[::-1]) == expected
+    assert events == saved
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        dict(endpoints=["North", "West"]),
+        dict(endpoints=["North", ""]),
+        dict(route_numbers=["N2"]),
+        dict(line=[A, [-33.925, 18.43], B]),
+        dict(line=[A]),
+        dict(line=[A, [-33.94, 18.42]]),
+        dict(source="i-TRAFFIC", id="tt1"),
+    ],
+)
+def test_keep_distinct_or_ambiguous_reports(change):
+    assert summarize_closures([report(), dict(report("2"), **change)])["sections"] == 2
+
+
+def test_dont_chain_nearby_parallel_segments():
+    events = [report(str(i), offset=i * 0.001) for i in range(3)]
+    assert summarize_closures(events)["sections"] == 2
+    assert summarize_closures(events[::-1])["sections"] == 2
+
+
+def test_point_only_provider_and_empty_feed():
+    local = {"source": "i-TRAFFIC", "id": "za1", "kind": "Road closure"}
+    assert summarize_closures([local, local, dict(local, id="za2")])["sections"] == 2
+    assert summarize_closures([dict(local, id="zaNone")] * 2)["sections"] == 2
+    assert all(value == 0 for value in summarize_closures([]).values())

@@ -9,6 +9,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
+from .closures import summarize_closures
 from .const import DEFAULTS, DOMAIN, NAME, VERSION
 from .model import (
     SAST,
@@ -205,6 +206,9 @@ class TrafficCoordinator(DataUpdateCoordinator):
             radius=radius,
             events=events,
             covered=covered,
+            closures=await self.hass.async_add_executor_job(summarize_closures, events)
+            if covered
+            else None,
             routes=routes,
             roads=roads,
             cameras=[{k: v for k, v in c.items() if k != "_url"} for c in self.cameras],

@@ -92,15 +92,23 @@ class Monitor(Base, SensorEntity):
             return datetime.fromtimestamp(value, UTC) if value else None
         if field in ("arrival", "leave"):
             return datetime.fromisoformat(value) if value else None
-        if field in ("accidents", "closures"):
-            kind = "Accident" if field == "accidents" else "Road closure"
-            return sum(e["kind"] == kind for e in row["events"])
+        if field == "closures":
+            return row["closures"]["sections"] if row["closures"] else None
+        if field == "accidents":
+            return sum(e["kind"] == "Accident" for e in row["events"])
         if field == "nearest":
             return row["events"][0]["km"] if row["events"] else None
         return value
 
     @property
     def extra_state_attributes(self):
+        if self.field == "closures":
+            summary = self.row["closures"]
+            return (
+                {**summary, "radius_km": self.row["radius"], "provider": self.row["provider"]}
+                if summary
+                else None
+            )
         if self.field == "nearest" and self.row["events"]:
             e = self.row["events"][0]
             return {k: e[k] for k in ("kind", "source", "road", "severity")}

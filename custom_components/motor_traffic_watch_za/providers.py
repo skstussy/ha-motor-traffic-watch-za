@@ -218,6 +218,8 @@ def tomtom_events(data, home, radius):
             dict(
                 id="tt" + str(p["id"]),
                 kind=category(desc, p["iconCategory"]),
+                endpoints=[p.get("from") or "", p.get("to") or ""],
+                route_numbers=p.get("roadNumbers") or [],
                 description=desc,
                 point=line[0],
                 line=line,
