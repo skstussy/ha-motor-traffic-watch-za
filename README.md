@@ -21,7 +21,7 @@ The map and route editor work without credentials. For live services supply your
 
 ## Near Me and route checks
 
-**Included in the local v1.1.0 build.** The published v1.0.1 ZIP below predates these features. To try them, back up Home Assistant and extract `ha-motor-traffic-watch-za-v1.1.0.zip` into your Home Assistant configuration directory. Restart Home Assistant and refresh the dashboard. The existing card requires no YAML changes.
+[Install v1.1.0](#install) through HACS or the installation ZIP. Restart Home Assistant and refresh the dashboard. Existing cards require no YAML changes. Near Me and proximity notifications are off by default.
 
 ### Choose a phone and radius
 
@@ -60,7 +60,7 @@ Home Assistant checks the phone every minute outside quiet hours when proximity 
 
 Use Home Assistant Core 2026.4 or later with the frontend enabled. The local smoke test targets Core 2026.12.2. Back up your configuration before upgrading.
 
-1. Extract [ha-motor-traffic-watch-za-v1.0.1.zip](https://github.com/skstussy/ha-motor-traffic-watch-za/releases/download/v1.0.1/ha-motor-traffic-watch-za-v1.0.1.zip) into your Home Assistant configuration directory. You should have `/config/custom_components/motor_traffic_watch_za/manifest.json`. Restart Home Assistant.
+1. Extract [ha-motor-traffic-watch-za-v1.1.0.zip](https://github.com/skstussy/ha-motor-traffic-watch-za/releases/download/v1.1.0/ha-motor-traffic-watch-za-v1.1.0.zip) into your Home Assistant configuration directory. You should have `/config/custom_components/motor_traffic_watch_za/manifest.json`. Restart Home Assistant.
 2. Follow [Set up TomTom for free](#set-up-tomtom-for-free) to configure the integration and add the card.
 
 ### HACS custom repository
@@ -69,7 +69,7 @@ Open HACS, choose **Custom repositories**, enter `https://github.com/skstussy/ha
 
 ## Set up TomTom for free
 
-Motor Traffic Watch ZA v1.0.1 uses **one TomTom API key** for traffic reports, travel times, road speeds and place searches. If you only want the map, skip the key and choose `none` as the incident provider.
+Motor Traffic Watch ZA v1.1.0 uses **one TomTom API key** for traffic reports, travel times, road speeds and place searches. If you only want the map, skip the key and choose `none` as the incident provider.
 
 ### 1. Get your key
 
@@ -80,7 +80,7 @@ Motor Traffic Watch ZA v1.0.1 uses **one TomTom API key** for traffic reports, t
 
 ### 2. Check the API products
 
-Enable **Routing API**, **Traffic API** and **Search API**. If the console separates traffic products, enable both incident details and flow segment data. Where a map generation is offered, choose **TomTom Maps**. The [v1.0.1 provider code](https://github.com/skstussy/ha-motor-traffic-watch-za/blob/v1.0.1/custom_components/motor_traffic_watch_za/providers.py) calls the original Search API v2. Places Search or Orbis-only access won’t cover those calls. The base map uses OpenStreetMap, so no TomTom Map Display key or traffic tiles are needed.
+Enable **Routing API**, **Traffic API** and **Search API**. If the console separates traffic products, enable both incident details and flow segment data. Where a map generation is offered, choose **TomTom Maps**. The [v1.1.0 provider code](https://github.com/skstussy/ha-motor-traffic-watch-za/blob/v1.1.0/custom_components/motor_traffic_watch_za/providers.py) calls the original Search API v2. Places Search or Orbis-only access won’t cover those calls. The base map uses OpenStreetMap, so no TomTom Map Display key or traffic tiles are needed.
 
 | Product and endpoint | What it supplies | Published free requests/month | HA monthly cap |
 | --- | --- | ---: | ---: |
@@ -156,7 +156,7 @@ The sensor attributes include `counted_sections`, `sections` (all), `certain_sec
 >
 > How can I apply for an i-TRAFFIC developer key for GetCameras? I would also like written permission to retrieve and display camera snapshots for [roads and region] on a private Home Assistant dashboard for [intended viewers].
 >
-> I use Motor Traffic Watch ZA v1.0.1. My server would check the camera directory every 20 minutes, even when the dashboard is closed, and filter the results locally. It would fetch still images on request and refresh favourites and previously viewed images while the Cameras tab is open. The integration caches images in memory for three minutes. I do not intend to record video or republish images publicly.
+> I use Motor Traffic Watch ZA v1.1.0. My server would check the camera directory every 20 minutes, even when the dashboard is closed, and filter the results locally. It would fetch still images on request and refresh favourites and previously viewed images while the Cameras tab is open. The integration caches images in memory for three minutes. I do not intend to record video or republish images publicly.
 >
 > Could you confirm which cameras, viewers and uses are permitted, and any fees, attribution, refresh, caching or expiry conditions? Please send the application steps or forward this enquiry to the team responsible for API access and camera licensing. Thank you.
 
@@ -171,7 +171,7 @@ Open **Settings → Devices & services → Motor Traffic Watch ZA → Configure*
 | `GetCameras` with snapshot display rights only | `tomtom` with a TomTom key, or `none` | On |
 | Both endpoints and snapshot display | `itraffic` for agency reports, or keep `tomtom` | On |
 
-Set **Reports and camera discovery (minutes)** to an approved interval. The default is 20 minutes. The API guide lists 10 calls per 60 seconds. The integration shares that budget across i-TRAFFIC reports, camera discovery and snapshot requests. The discovery interval does **not** change the three-minute image cache. If the permission covers only certain cameras, viewers or refresh rates that v1.0.1 cannot enforce, leave discovery off. All users with card access can see eligible cameras within your radius.
+Set **Reports and camera discovery (minutes)** to an approved interval. The default is 20 minutes. The API guide lists 10 calls per 60 seconds. The integration shares that budget across i-TRAFFIC reports, camera discovery and snapshot requests. The discovery interval does **not** change the three-minute image cache. If the permission covers only certain cameras, viewers or refresh rates that v1.1.0 cannot enforce, leave discovery off. All users with card access can see eligible cameras within your radius.
 
 Save, check **Settings → i-TRAFFIC** on the card, then open **Cameras → Check snapshot** for an eligible camera. **Checked** is the retrieval time. **Modified** is shown only if the server supplies it. A successful directory request does not guarantee a displayable image. Blocked or disabled cameras, redirects, third-party hosts and URLs with query strings are excluded. See [camera limitations](docs/guide.md#cameras) and [troubleshooting](docs/troubleshooting.md).
 
