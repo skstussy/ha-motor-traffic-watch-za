@@ -12,7 +12,7 @@ try {
     deviceScaleFactor: 1,
   });
   const errors = [];
-  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("pageerror", (e) => errors.push(e.stack || e.message));
   await page.route("http://localhost:7824/**", (r) =>
     r.fulfill({
       contentType: "text/html",
@@ -251,30 +251,98 @@ try {
   await page.evaluate(() => {
     data.checked += 60;
     data.closures = {
-      sections: 1,
-      reports: 2,
+      sections: 2,
+      counted_sections: 2,
+      certain_only: false,
+      certain_sections: 1,
+      probable_sections: 1,
+      other_sections: 0,
+      reports: 3,
       additional_reports: 1,
       repeated_ids: 0,
-      probable_reports: 1,
+      probable_reports: 2,
       certain_reports: 1,
     };
-    for (const id of ["a", "b"])
-      data.events.push({ ...data.events[0], kind: "Road closure", id });
+    for (const [id, section_confidence, verification] of [
+      ["a", "certain", "certain"],
+      ["b", "certain", "probable"],
+      ["c", "probable", "probable"],
+    ])
+      data.events.push({
+        ...data.events[0],
+        kind: "Road closure",
+        id,
+        section_confidence,
+        verification,
+      });
     return card.read();
   });
-  assert.equal(
-    await page.locator('[data-do="tab:3:closures"] b').innerText(),
-    "1",
-  );
+  const metric = (name) => page.locator('[data-do="tab:3:' + name + '"]');
+  const metricCount = (name) => metric(name).locator("b").innerText();
+  const category = page.locator("[name=filter]");
+  assert.equal(await metricCount("closures"), "2");
+  assert.equal(await metricCount("probable"), "1");
+  assert.match(await metric("closures").innerText(), /All closures/);
+  for (const width of [390, 820, 880, 1170]) {
+    await page.setViewportSize({ width, height: 900 });
+    assert.equal(
+      await page
+        .locator(".metric")
+        .evaluateAll(
+          (nodes) =>
+            nodes.length === 4 &&
+            nodes.every((el) => el.scrollWidth <= el.clientWidth + 1),
+        ),
+      true,
+      "Clipped metric at " + width,
+    );
+  }
+  await page.setViewportSize({ width: 390, height: 900 });
   await click("tab:3:closures");
-  assert.equal(
-    await page.locator("[name=filter]").inputValue(),
-    "Road closure",
+  assert.equal(await category.inputValue(), "Road closure");
+  await page.getByText(/2 closed road sections .* 3 closure reports/).waitFor();
+  assert.equal(await page.locator("details").count(), 3);
+  await click("tab:0");
+  await page.evaluate(() => {
+    data.checked += 60;
+    data.closures.certain_only = true;
+    data.closures.counted_sections = 1;
+    return card.read();
+  });
+  assert.equal(await metricCount("closures"), "1");
+  assert.match(await metric("closures").innerText(), /Certain closures/);
+  await click("tab:3:probable");
+  assert.equal(await category.inputValue(), "Probable closures");
+  assert.deepEqual(
+    await page
+      .locator("details")
+      .evaluateAll((rows) => rows.map((el) => el.dataset.key)),
+    ["c"],
   );
-  await page.getByText(/1 closed road section .* 2 closure reports/).waitFor();
+  await page.getByText(/sensor counts only certain sections/).waitFor();
+  await click("tab:0");
+  await click("tab:3:closures");
+  assert.equal(await category.inputValue(), "Certain closures");
   assert.equal(await page.locator("details").count(), 2);
+  await page.evaluate(() => {
+    data.events = data.events.filter((e) => e.section_confidence !== "certain");
+    Object.assign(data.closures, {
+      certain_sections: 0,
+      counted_sections: 0,
+      sections: 1,
+      reports: 1,
+      additional_reports: 0,
+    });
+    data.checked += 60;
+    return card.read();
+  });
+  await page.getByText("No matching closures in this radius.").waitFor();
+  assert.equal(await page.locator("details").count(), 0);
+  await click("tab:0");
+  assert.equal(await metricCount("closures"), "0");
+  assert.equal(await metricCount("probable"), "1");
   await click("tab:3");
-  assert.equal(await page.locator("[name=filter]").inputValue(), "All");
+  assert.equal(await category.inputValue(), "All");
   await page.evaluate(() => {
     card.hass = {
       callWS: async () => {
@@ -285,7 +353,9 @@ try {
   });
   await page.getByText(/Traffic unavailable/).waitFor();
   assert.deepEqual(errors, []);
-  console.log("Card passed · tabs, forms, map, mobile overflow, offline");
+  console.log(
+    "Card passed · closure counts and filters, tabs, forms, map, mobile overflow, offline",
+  );
 } finally {
   await browser.close();
 }

@@ -9,7 +9,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
-from .closures import summarize_closures
+from .closures import closure_snapshot
 from .const import DEFAULTS, DOMAIN, NAME, VERSION
 from .model import (
     SAST,
@@ -200,15 +200,21 @@ class TrafficCoordinator(DataUpdateCoordinator):
             times.extend(self.client.success.get(api, 0) for api in ("Incidents", "i-TRAFFIC"))
         if times and max(times):
             db["last"] = max(*times, db.get("last", 0))
+        closures = None
+        display_events = events
+        if covered:
+            closures, display_events = await self.hass.async_add_executor_job(
+                closure_snapshot,
+                events,
+                cfg["incidents"] == "tomtom" and cfg["certain_closures_only"],
+            )
         data = dict(
             version=VERSION,
             home=home,
             radius=radius,
-            events=events,
+            events=display_events,
             covered=covered,
-            closures=await self.hass.async_add_executor_job(summarize_closures, events)
-            if covered
-            else None,
+            closures=closures,
             routes=routes,
             roads=roads,
             cameras=[{k: v for k, v in c.items() if k != "_url"} for c in self.cameras],

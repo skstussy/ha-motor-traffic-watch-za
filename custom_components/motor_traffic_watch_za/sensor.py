@@ -93,7 +93,7 @@ class Monitor(Base, SensorEntity):
         if field in ("arrival", "leave"):
             return datetime.fromisoformat(value) if value else None
         if field == "closures":
-            return row["closures"]["sections"] if row["closures"] else None
+            return row["closures"]["counted_sections"] if row["closures"] else None
         if field == "accidents":
             return sum(e["kind"] == "Accident" for e in row["events"])
         if field == "nearest":

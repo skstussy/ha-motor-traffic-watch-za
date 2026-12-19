@@ -144,12 +144,14 @@ async def run(path):
         assert not any("disruption" in e for e in hass.states.async_entity_ids("binary_sensor"))
         sensor = "sensor.motor_traffic_watch_za_active_road_closures"
         assert hass.states.get(sensor).state == "unavailable"
+        assert c.cfg["certain_closures_only"] is False
         c.cfg["incidents"] = "tomtom"
         line = [[-33.92, 18.42], [-33.93, 18.42]]
         closure = dict(
             kind="Road closure",
             source="TomTom",
             id="tt1",
+            verification="probable",
             severity="Major",
             km=0,
             road="R1",
@@ -168,6 +170,28 @@ async def run(path):
         assert state.attributes["reports"] == 2
         assert state.attributes["additional_reports"] == 1
         assert len(c.data["events"]) == 2
+        assert state.attributes["probable_sections"] == 1
+        c.cfg["certain_closures_only"] = True
+        await c.async_refresh()
+        await hass.async_block_till_done()
+        state = hass.states.get(sensor)
+        assert state.state == "0" and state.attributes["probable_sections"] == 1
+        assert state.attributes["certain_only"] is True
+        assert c.data["events"][0]["section_confidence"] == "probable"
+        c.tom.nearby.return_value = [closure, dict(reverse, verification="certain")]
+        await c.async_refresh()
+        await hass.async_block_till_done()
+        state = hass.states.get(sensor)
+        assert state.state == "1" and state.attributes["probable_sections"] == 0
+        c.cfg["incidents"] = "itraffic"
+        c.local.nearby = AsyncMock(
+            return_value=[dict(closure, source="i-TRAFFIC", verification="Agency report")]
+        )
+        await c.async_refresh()
+        await hass.async_block_till_done()
+        state = hass.states.get(sensor)
+        assert state.state == "1" and state.attributes["certain_only"] is False
+        c.cfg["incidents"] = "tomtom"
         c.tom.nearby.return_value = []
         await c.async_refresh()
         await hass.async_block_till_done()
@@ -175,11 +199,13 @@ async def run(path):
         options = hass.config_entries.options
         form = await options.async_init(entry.entry_id)
         result = await options.async_configure(
-            form["flow_id"], {"incidents": "none", "radius": 14}
+            form["flow_id"], {"incidents": "none", "radius": 14, "certain_closures_only": True}
         )
         await hass.async_block_till_done()
         assert result["type"] == "create_entry"
         assert entry.runtime_data.data["radius"] == 14
+        assert entry.data["certain_closures_only"] is True
+        assert entry.runtime_data.cfg["certain_closures_only"] is True
         assert await hass.config_entries.async_unload(entry.entry_id)
         assert DOMAIN not in hass.data
         print("HA config flow, entities, closure counts, route lifecycle and unload passed")

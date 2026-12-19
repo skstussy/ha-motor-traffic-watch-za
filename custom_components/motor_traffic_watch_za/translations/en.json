@@ -4,10 +4,14 @@
       "user": {
         "title": "Motor Traffic Watch ZA",
         "description": "All times use SAST. Keys are checked on the first request. See Settings in the card for status. Blank key fields keep saved keys during configuration.",
+        "data_description": {
+          "certain_closures_only": "Only count road sections TomTom marks as certain. Probable closures stay visible on the card. Alerts and i-TRAFFIC counts are unchanged."
+        },
         "data": {
           "tomtom": "TomTom application key",
           "itraffic": "i-TRAFFIC developer key",
           "incidents": "Incident provider",
+          "certain_closures_only": "Count only certain closures (TomTom)",
           "authorized": "I have permission to use the i-TRAFFIC API",
           "cameras": "Discover cameras • I have explicit image display rights",
           "radius": "Home radius (1–45 km)",
@@ -42,10 +46,14 @@
       "init": {
         "title": "Motor Traffic Watch ZA",
         "description": "All times use SAST. Keys are checked on the first request. See Settings in the card for status. Blank key fields keep saved keys during configuration.",
+        "data_description": {
+          "certain_closures_only": "Only count road sections TomTom marks as certain. Probable closures stay visible on the card. Alerts and i-TRAFFIC counts are unchanged."
+        },
         "data": {
           "tomtom": "TomTom application key",
           "itraffic": "i-TRAFFIC developer key",
           "incidents": "Incident provider",
+          "certain_closures_only": "Count only certain closures (TomTom)",
           "authorized": "I have permission to use the i-TRAFFIC API",
           "cameras": "Discover cameras • I have explicit image display rights",
           "radius": "Home radius (1–45 km)",

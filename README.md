@@ -93,9 +93,17 @@ Saving the form checks the settings. Each API checks the key on its first reques
 
 Version 1.0.0 counts every current road closure report within the configured radius. TomTom can report opposite directions under different IDs. A high count can also include closures marked **probable**. A report describes the provider's assessment, not a verified road inspection.
 
-In the local 1.0.1 build, **Active road closures** and the **Closed sections** tile count estimated affected sections. Each refresh counts repeated IDs from the same provider once. TomTom reports with different IDs can share a section when both endpoint names match in either order, route numbers agree where supplied, and the mapped paths match within 120 metres at their ends and sampled points. Separate nearby roads can still be difficult to distinguish. Reports without enough information stay separate.
+In the local 1.0.1 build, **Active road closures** and the overview tile count estimated affected sections. Each refresh counts repeated IDs from the same provider once. TomTom reports with different IDs can share a section when both endpoint names match in either order, route numbers agree where supplied, and the mapped paths match within 120 metres at their ends and sampled points. Separate nearby roads can still be difficult to distinguish. Reports without enough information stay separate.
 
-Select **Closed sections** to compare the section count with the individual reports on **Incidents**. The sensor attributes include `reports`, `repeated_ids`, `additional_reports` grouped by section, `probable_reports`, `certain_reports` and `radius_km`. Both probable and certain reports contribute to the count. Maps, alerts and history keep the original reports. An unavailable feed gives an unavailable sensor.
+#### Count only certain closures
+
+1. Open **Settings → Devices & services → Motor Traffic Watch ZA → Configure**.
+2. With TomTom as your incident provider, turn on **Count only certain closures (TomTom)** and save. The default is off.
+3. Open **Overview**. The **Certain closures** tile matches the **Active road closures** sensor. The **Probable closures** tile shows the remaining sections marked probable. Select either tile to inspect its reports under **Incidents**. Expand an individual report to see its original verification.
+
+When the switch is off, **All closures** includes probable sections and sections with other or missing confidence values. The probable tile is a subset of that total. Each section gets one classification. If opposite directions are marked certain and probable, the section counts once as certain. A section with no certain reports and at least one probable report counts once as probable. Other sections appear under **Other closures** when present.
+
+The sensor attributes include `counted_sections`, `sections` (all), `certain_sections`, `probable_sections`, `other_sections` and `certain_only`. Compare them with `reports`, `repeated_ids`, `additional_reports`, `probable_reports`, `certain_reports` and `radius_km`. The switch leaves maps, alerts, history and i-TRAFFIC agency counts unchanged. An unavailable feed gives an unavailable sensor.
 
 ## Request an i-TRAFFIC key and camera permission
 

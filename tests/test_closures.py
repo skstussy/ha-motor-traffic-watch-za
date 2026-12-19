@@ -4,7 +4,7 @@ from copy import deepcopy
 
 import pytest
 
-from custom_components.motor_traffic_watch_za.closures import summarize_closures
+from custom_components.motor_traffic_watch_za.closures import closure_snapshot
 from custom_components.motor_traffic_watch_za.providers import tomtom_events
 
 A = [-33.92, 18.42]
@@ -27,6 +27,10 @@ def report(key="1", reverse=False, offset=0):
     return tomtom_events({"incidents": [item]}, A, 20)[0]
 
 
+def summarize_closures(events):
+    return closure_snapshot(events)[0]
+
+
 def test_count_directions_once_without_changing_reports():
     events = [
         report(),
@@ -37,6 +41,11 @@ def test_count_directions_once_without_changing_reports():
     saved = deepcopy(events)
     expected = {
         "sections": 1,
+        "counted_sections": 1,
+        "certain_sections": 1,
+        "probable_sections": 0,
+        "other_sections": 0,
+        "certain_only": False,
         "reports": 3,
         "repeated_ids": 1,
         "additional_reports": 1,
@@ -68,6 +77,53 @@ def test_dont_chain_nearby_parallel_segments():
     events = [report(str(i), offset=i * 0.001) for i in range(3)]
     assert summarize_closures(events)["sections"] == 2
     assert summarize_closures(events[::-1])["sections"] == 2
+
+
+def test_certain_only_separates_sections_without_losing_reports():
+    events = [
+        report("1"),
+        report("2", True),
+        report("3", offset=0.01),
+        report("4", offset=0.01),
+        dict(report("5", offset=0.02), verification="Unverified"),
+        dict(report("6"), kind="Lane closure"),
+    ]
+    saved = deepcopy(events)
+    summary, classified = closure_snapshot(events, True)
+    assert summary["certain_only"] is True
+    assert summary["counted_sections"] == summary["certain_sections"] == 1
+    assert summary["probable_sections"] == 1
+    assert summary["other_sections"] == 1
+    assert summary["sections"] == 3
+    assert summary["probable_reports"] == 3
+    assert [e.get("section_confidence") for e in classified] == [
+        "certain",
+        "certain",
+        "probable",
+        "probable",
+        "other",
+        None,
+    ]
+    assert classified[0]["verification"] == "probable"
+    assert events == saved
+    assert closure_snapshot(events)[0]["counted_sections"] == 3
+    assert closure_snapshot(events[::-1], True)[0] == summary
+
+
+def test_probable_only_and_unknown_never_count_as_certain():
+    summary, _ = closure_snapshot(
+        [report(), dict(report("2", offset=0.01), verification=None)], True
+    )
+    assert summary["counted_sections"] == 0
+    assert summary["probable_sections"] == summary["other_sections"] == 1
+
+
+def test_repeated_id_uses_strongest_classification():
+    events = [report(), dict(report(), verification="Certain")]
+    for order in (events, events[::-1]):
+        summary, _ = closure_snapshot(order, True)
+        assert summary["counted_sections"] == summary["repeated_ids"] == 1
+        assert summary["probable_sections"] == 0
 
 
 def test_point_only_provider_and_empty_feed():

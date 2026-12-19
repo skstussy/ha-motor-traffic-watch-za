@@ -44,38 +44,61 @@ def _same_section(a, b):
     return True
 
 
-def summarize_closures(events):
-    """Return counts for this poll only. Do not modify cached provider data."""
-    by_id = set()
+def closure_snapshot(events, certain_only=False):
+    """Group sections, then classify each once. Preserve the original feed for alerts."""
+    by_id = {}
     by_labels = defaultdict(list)
-    sections = 0
+    groups = []
     duplicates = 0
-    closures = [e for e in events if e["kind"] == "Road closure"]
-    reports = len(closures)
-    for event in sorted(closures, key=lambda e: (e["source"], e["id"] or "")):
+    closures = [i for i, e in enumerate(events) if e["kind"] == "Road closure"]
+    for index in sorted(closures, key=lambda i: (events[i]["source"], events[i]["id"] or "")):
+        event = events[index]
         key = (event["source"], event["id"])
-        if event["id"] not in ("", "tt", "ttNone", "za", "zaNone", None):
-            if key in by_id:
-                duplicates += 1
-                continue
-            by_id.add(key)
+        has_id = event["id"] not in ("", "tt", "ttNone", "za", "zaNone", None)
+        if has_id and key in by_id:
+            duplicates += 1
+            by_id[key].append(index)
+            continue
         labels = _labels(event)
+        group = None
         if labels:
-            for group in by_labels[labels]:
-                if all(_same_section(event, other) for other in group):
-                    group.append(event)
-                    break
-            else:
-                group = [event]
+            group = next(
+                (g for g in by_labels[labels] if all(_same_section(event, events[i]) for i in g)),
+                None,
+            )
+        if group is None:
+            group = []
+            groups.append(group)
+            if labels:
                 by_labels[labels].append(group)
-                sections += 1
-        else:
-            sections += 1
-    return {
-        "sections": sections,
-        "reports": reports,
+        group.append(index)
+        if has_id:
+            by_id[key] = group
+
+    # Classify copies only. Provider responses may be reused from the cache.
+    classified = list(events)
+    levels = {"certain": 0, "probable": 0, "other": 0}
+    confidence = {i: str(events[i].get("verification", "")).strip().casefold() for i in closures}
+    for group in groups:
+        values = {confidence[i] for i in group}
+        level = (
+            "certain" if "certain" in values else "probable" if "probable" in values else "other"
+        )
+        levels[level] += 1
+        for i in group:
+            classified[i] = {**events[i], "section_confidence": level}
+
+    summary = {
+        "certain_only": certain_only,
+        "counted_sections": levels["certain"] if certain_only else len(groups),
+        "sections": len(groups),
+        "certain_sections": levels["certain"],
+        "probable_sections": levels["probable"],
+        "other_sections": levels["other"],
+        "reports": len(closures),
         "repeated_ids": duplicates,
-        "additional_reports": reports - duplicates - sections,
-        "probable_reports": sum(e.get("verification") == "probable" for e in closures),
-        "certain_reports": sum(e.get("verification") == "certain" for e in closures),
+        "additional_reports": len(closures) - duplicates - len(groups),
+        "probable_reports": sum(v == "probable" for v in confidence.values()),
+        "certain_reports": sum(v == "certain" for v in confidence.values()),
     }
+    return summary, classified

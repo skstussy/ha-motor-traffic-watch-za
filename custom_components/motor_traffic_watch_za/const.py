@@ -5,6 +5,7 @@ NAME = "Motor Traffic Watch ZA"
 VERSION = "1.0.1"
 DEFAULTS = dict(
     incidents="tomtom",
+    certain_closures_only=False,
     radius=20,
     interval=10,
     incident_interval=20,

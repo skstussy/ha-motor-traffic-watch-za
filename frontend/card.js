@@ -268,10 +268,13 @@ class TrafficCard extends HTMLElement {
         this.selected = null;
         this.view = null;
         this.filter =
-          cmd === "tab:3:closures" &&
-          d.events.some((e) => e.kind === "Road closure")
-            ? "Road closure"
-            : "All";
+          cmd === "tab:3:closures"
+            ? d.closures?.certain_only
+              ? "Certain closures"
+              : "Road closure"
+            : cmd === "tab:3:probable"
+              ? "Probable closures"
+              : "All";
       }
       if (act === "retry") {
         await this.read();
@@ -470,7 +473,35 @@ class TrafficCard extends HTMLElement {
       `<button class="box metric" data-do="tab:${i}">${tile(n, c)}<div><b>${v}</b><span>${s}</span></div></button>`;
     const count = (kind) =>
       d.covered ? d.events.filter((e) => !kind || kind === e.kind).length : "—";
-    return `<div class="metrics">${metric(2, 9, d.routes.filter((r) => r.at).length, "Active routes")}${metric(3, 3, count(), "Nearby reports", "amber")}${metric("3:closures", 10, d.closures?.sections ?? count("Road closure"), d.closures ? (d.closures.sections === 1 ? "Closed section" : "Closed sections") : "Road closures", "red")}</div>
+    const c = d.closures;
+    const split = d.provider === "tomtom" && c?.probable_sections != null;
+    const closureLabel = c?.certain_only
+      ? "Certain closures"
+      : split
+        ? "All closures"
+        : "Road closures";
+    const metrics = [
+      metric(2, 9, d.routes.filter((r) => r.at).length, "Active routes"),
+      metric(3, 3, count(), "Nearby reports", "amber"),
+      metric(
+        "3:closures",
+        10,
+        c?.counted_sections ?? c?.sections ?? count("Road closure"),
+        closureLabel,
+        "red",
+      ),
+    ];
+    if (split)
+      metrics.push(
+        metric(
+          "3:probable",
+          3,
+          c.probable_sections,
+          "Probable closures",
+          "amber",
+        ),
+      );
+    return `<div class="metrics${split ? " four" : ""}">${metrics.join("")}</div>
     <div class="split"><div class="stack">${this.mapBox(false)}
     <section><div class="row"><h2>Nearby incidents</h2>${button("tab:3", "View all →", "plain")}</div>${
       d.events
@@ -546,6 +577,8 @@ class TrafficCard extends HTMLElement {
   initMap() {
     let d = this.data;
     const map = (this.map = L.map(this.main.querySelector(".map"), {
+      // ResizeObserver handles the card's container, including window resizes.
+      trackResize: false,
       scrollWheelZoom: false,
       attributionControl: false,
       zoomAnimation: false,
@@ -582,7 +615,9 @@ class TrafficCard extends HTMLElement {
         this.selected = [e.latlng.lat, e.latlng.lng];
         this.draw();
       });
-    this.resize = new ResizeObserver(() => map.invalidateSize({ pan: false }));
+    this.resize = new ResizeObserver(() => {
+      if (this.map === map) map.invalidateSize({ pan: false });
+    });
     this.resize.observe(map.getContainer());
     this.draw();
   }
@@ -740,23 +775,48 @@ class TrafficCard extends HTMLElement {
     <section><div class="row"><h2>Favourite roads</h2>${button("road", "Add road", "", 8)}</div>${this.roadList(true)}</section></div>`;
   }
   incidents(d) {
-    if (!d.events.some((e) => e.kind === this.filter)) this.filter = "All";
     const c = d.closures;
+    const split = d.provider === "tomtom" && c?.probable_sections != null;
+    const levels = new Map();
+    if (split) {
+      levels.set("Certain closures", "certain");
+      levels.set("Probable closures", "probable");
+      if (c.other_sections) levels.set("Other closures", "other");
+    }
+    const categories = new Set(["All", ...d.events.map((e) => e.kind)]);
+    if (c) categories.add("Road closure");
+    for (const name of levels.keys()) categories.add(name);
+    if (!categories.has(this.filter)) this.filter = "All";
+    const level = levels.get(this.filter);
+    const matches = (e) =>
+      level
+        ? e.kind === "Road closure" && e.section_confidence === level
+        : this.filter === "All" || this.filter === e.kind;
     const breakdown =
-      c && ["All", "Road closure"].includes(this.filter)
-        ? `<div class="box"><b>${c.sections} closed road section${c.sections === 1 ? "" : "s"} · ${c.reports} closure report${c.reports === 1 ? "" : "s"}</b><br><small>Repeated IDs ${c.repeated_ids} · Additional reports on matching sections ${c.additional_reports}${d.provider === "tomtom" ? " · " + c.probable_reports + " probable · " + c.certain_reports + " certain" : ""}</small><p class="sub">The sensor counts a matching section once. Reports below retain individual directions, dates and verification.</p></div>`
+      c && (level || ["All", "Road closure"].includes(this.filter))
+        ? `<div class="box"><b>${c.sections} closed road section${c.sections === 1 ? "" : "s"} · ${c.reports} closure report${c.reports === 1 ? "" : "s"}</b>
+        ${
+          split
+            ? `<div class="actions">${badge(c.certain_sections + " certain", "red")}${badge(c.probable_sections + " probable", "amber")}${c.other_sections ? badge(c.other_sections + " other", "muted") : ""}</div>
+        <p class="sub">${c.certain_only ? "The sensor counts only certain sections." : "The sensor includes all sections."} A section with both certain and probable reports counts once as certain.</p>`
+            : ""
+        }
+        <small>Repeated IDs ${c.repeated_ids} · Additional reports on matching sections ${c.additional_reports}</small></div>`
         : "";
-    return `<div class="stack"><div class="row"><h2>Incidents · ${d.radius} km</h2><select style="width:auto" aria-label="Category" name="filter">${["All", ...new Set(d.events.map((e) => e.kind))].map((k) => "<option " + (this.filter === k ? "selected" : "") + ">" + esc(k) + "</option>").join("")}</select></div>${breakdown}
+    return `<div class="stack"><div class="row"><h2>Incidents · ${d.radius} km</h2><select style="width:auto" aria-label="Category" name="filter">${[...categories].map((k) => "<option " + (this.filter === k ? "selected" : "") + ">" + esc(k) + "</option>").join("")}</select></div>${breakdown}
     ${
       d.events
         .map((e, i) =>
-          this.filter !== "All" && this.filter !== e.kind
+          !matches(e)
             ? ""
-            : `<details data-key="${esc(e.id)}"><summary>${esc(e.kind)} · ${esc(e.road)} · ${e.km} km</summary><p>${esc(e.description)}</p>
+            : `<details data-key="${esc(e.id)}"><summary>${esc(e.kind)} · ${esc(e.road)} · ${e.km} km ${split && e.section_confidence ? badge(e.section_confidence + " section", e.section_confidence === "certain" ? "red" : e.section_confidence === "probable" ? "amber" : "muted") : ""}</summary><p>${esc(e.description)}</p>
     ${info({ Location: e.location || pointText(e.point), Direction: e.direction, Severity: e.severity, Delay: mins(e.delay), Source: e.source, Verification: e.verification, "Reported / start": e.source === "TomTom" ? time(e.reported, true) : e.reported, "Last report": e.source === "TomTom" ? time(e.updated, true) : e.updated, Status: e.status })}
     ${button("pin:" + i, "Show on map", "", 1)}</details>`,
         )
-        .join("") || this.noReports()
+        .join("") ||
+      (d.covered && this.filter !== "All"
+        ? empty("No matching closures in this radius.")
+        : this.noReports())
     }</div>`;
   }
   cameras(d) {
