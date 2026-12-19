@@ -5,6 +5,13 @@ import json
 import zipfile
 from pathlib import Path
 
+
+def archive_bytes(path):
+    """Match Git's LF text files even after a Windows checkout or npm rebuild."""
+    data = path.read_bytes()
+    return data if path.suffix == ".png" else data.replace(b"\r\n", b"\n")
+
+
 root = Path(__file__).resolve().parents[1]
 domain = "motor_traffic_watch_za"
 component = root / "custom_components" / domain
@@ -51,12 +58,12 @@ for suffix, items in [("", files), ("-source", files + extras)]:
         for p in sorted(items):
             key = p.relative_to(root).as_posix()
             archive.writestr(
-                zipfile.ZipInfo(key), p.read_bytes(), compress_type=zipfile.ZIP_DEFLATED
+                zipfile.ZipInfo(key), archive_bytes(p), compress_type=zipfile.ZIP_DEFLATED
             )
         if not suffix:
             archive.writestr(
                 zipfile.ZipInfo(f"custom_components/{domain}/LICENSE"),
-                (root / "LICENSE").read_bytes(),
+                archive_bytes(root / "LICENSE"),
             )
     with zipfile.ZipFile(target) as archive:
         assert archive.testzip() is None
