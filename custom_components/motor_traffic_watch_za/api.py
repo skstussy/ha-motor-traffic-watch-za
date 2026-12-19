@@ -25,6 +25,7 @@ def register(hass):
             [
                 "read",
                 "near",
+                "set_gps_refresh",
                 "check_route",
                 "search",
                 "snapshot",
@@ -67,20 +68,27 @@ async def command(hass, connection, msg):
             or connection.user.permissions.check_entity(tracker, POLICY_READ)
         )
     )
-    if action == "near" and not can_locate:
+    if action in ("near", "set_gps_refresh") and not can_locate:
         connection.send_error(
             mid, "unauthorized", "Near Me is disabled or tracker access is unavailable"
         )
         return
+    admin = connection.user.is_admin
+    viewer = connection.user.id if admin and item.get("near_view") is True else None
     try:
-        if action == "near":
+        if action == "set_gps_refresh":
+            c.near.set_refresh(connection.user.id, item["enabled"])
+            result = {"gps_refresh": c.near.refresh_enabled(connection.user.id)}
+        elif action == "near":
+            if viewer:
+                await c.near.view_fix(viewer)
             result = await c.near.snapshot()
         elif action == "check_route":
             origin = item["origin"]
             if origin not in ("home", "gps"):
                 raise ValueError
-            start = c.near.fix()[0] if origin == "gps" else c.home
             destination = point(item["destination"])
+            start = (await c.near.view_fix(viewer))[0] if origin == "gps" else c.home
             trip = await c.tom.route(start, destination)
             # Only TomTom traffic sections for the chosen primary itinerary.
             # Never mix radius results or alternative routes into this list.
@@ -89,7 +97,7 @@ async def command(hass, connection, msg):
             query = item["query"].strip()
             if not 2 <= len(query) <= 120:
                 raise ValueError
-            center = c.near.fix()[0] if item.get("origin") == "gps" else c.home
+            center = (await c.near.view_fix(viewer))[0] if item.get("origin") == "gps" else c.home
             result = await c.tom.search(query, center)
         elif action == "snapshot":
             camera = next((v for v in c.cameras if v["id"] == item["id"] and v["enabled"]), None)
@@ -100,6 +108,8 @@ async def command(hass, connection, msg):
             if action != "read":
                 await c.edit(action, item)
             result = {**c.data, "usage": c.client.usage(), "near_enabled": can_locate}
+            if admin and can_locate:
+                result["gps_refresh"] = c.near.refresh_enabled(connection.user.id)
     except Unavailable as exc:
         connection.send_error(mid, "unavailable", str(exc))
     except (ValueError, TypeError, KeyError, AttributeError, OverflowError):

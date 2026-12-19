@@ -3,8 +3,11 @@
 import asyncio
 import shutil
 import tempfile
+import time
 from copy import deepcopy
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from homeassistant import bootstrap, core, loader
 from homeassistant.config_entries import ConfigEntryState
@@ -124,6 +127,7 @@ async def run(path):
         assert sum("closure" in msg for msg in sent) == 1, sent
         assert sum("exceeds" in msg for msg in sent) == 1, sent
         conn = Mock()
+        conn.user.id = "test-admin"
         conn.user.is_admin = True
         msg = command._ws_schema(
             {
@@ -201,10 +205,17 @@ async def run(path):
 
         from custom_components.motor_traffic_watch_za.config_flow import schema, validate
 
+        mobile = dr.async_get(hass).async_get_or_create(
+            config_entry_id=entry.entry_id, identifiers={("mobile_app", "test-phone")}
+        )
         phone = (
             er.async_get(hass)
             .async_get_or_create(
-                "device_tracker", "mobile_app", "test-phone", suggested_object_id="test_phone"
+                "device_tracker",
+                "mobile_app",
+                "test-phone",
+                suggested_object_id="test_phone",
+                device_id=mobile.id,
             )
             .entity_id
         )
@@ -252,6 +263,61 @@ async def run(path):
         await c.near.notify()
         await c.near.notify()
         assert len(sent) == n + 1 and "your phone" in sent[-1]
+        # Exercise the HA action dispatcher and registry with an isolated phone platform.
+        c.cfg["near_alerts"] = False
+        toggle = command._ws_schema(
+            {
+                "id": 9,
+                "type": DOMAIN + "/card",
+                "action": "set_gps_refresh",
+                "item": {"enabled": True},
+            }
+        )
+        conn.user.is_admin = False
+        await command.__wrapped__(hass, conn, toggle)
+        assert conn.send_error.call_args.args[1] == "unauthorized"
+        assert not c.near.refresh_enabled(conn.user.id)
+        conn.user.is_admin = True
+        await command.__wrapped__(hass, conn, toggle)
+        assert conn.send_result.call_args.args[1] == {"gps_refresh": True}
+        attrs = dict(hass.states.get(phone).attributes)
+        hass.states.async_set(
+            phone, "not_home", attrs, force_update=True, timestamp=time.time() - 1000
+        )
+
+        async def silent_update(_hass, action, variables, context):
+            assert action == dict(
+                domain="mobile_app",
+                device_id=mobile.id,
+                type="notify",
+                message="request_location_update",
+            )
+            hass.states.async_set(phone, "not_home", attrs)
+            state = hass.states.get(phone)
+            assert state.last_reported > state.last_updated
+
+        platform = SimpleNamespace(
+            ACTION_SCHEMA=dict, async_call_action_from_config=AsyncMock(side_effect=silent_update)
+        )
+        with (
+            patch(
+                "homeassistant.components.device_automation.helpers.async_get_device_automation_platform",
+                return_value=platform,
+            ),
+            patch(
+                "homeassistant.components.device_automation.action.async_get_device_automation_platform",
+                return_value=platform,
+            ),
+        ):
+            await command.__wrapped__(hass, conn, near_msg)
+            assert conn.send_error.call_args.args[1] == "unavailable"
+            platform.async_call_action_from_config.assert_not_awaited()
+            near_msg["item"]["near_view"] = True
+            await command.__wrapped__(hass, conn, near_msg)
+            platform.async_call_action_from_config.assert_awaited_once()
+            assert conn.send_result.call_args.args[1]["accuracy"] == 12
+            assert not conn.send_result.call_args.args[1]["notifications"]
+            assert len(sent) == n + 1
         check = command._ws_schema(
             {
                 "id": 7,

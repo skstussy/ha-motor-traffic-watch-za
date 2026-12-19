@@ -173,8 +173,9 @@ try {
         roads: { N1: 4, N2: 3 },
       },
       history: true,
-      version: "1.1.0",
+      version: "1.1.1",
       near_enabled: true,
+      gps_refresh: false,
       usage: ["Routing", "Incidents", "Flow", "Search"].map((name, i) => ({
         name,
         used: 40 + i,
@@ -188,7 +189,12 @@ try {
     c.hass = {
       callWS: async (msg) => {
         window.last = msg;
+        if (msg.action === "set_gps_refresh") {
+          data.gps_refresh = msg.item.enabled;
+          return { gps_refresh: data.gps_refresh };
+        }
         if (msg.action === "near") {
+          if (data.gps_refresh && msg.item.near_view) window.noGps = false;
           if (window.noGps) throw Error("GPS is older than 15 minutes");
           return {
             center: [-33.943, 18.505],
@@ -385,6 +391,7 @@ try {
   assert.equal(await category.inputValue(), "All");
   await click("mode:near");
   await page.getByText("Proximity alerts on").waitFor();
+  await page.getByText("Silent GPS refresh · Off").waitFor();
   assert.equal(await page.locator("details").count(), 1);
   assert.equal(await page.locator("[name=origin]").inputValue(), "gps");
   const checkLayout = async () => {
@@ -406,6 +413,10 @@ try {
     await click("check");
     await page.getByText("On this route · 1").waitFor();
     assert.equal(await page.evaluate(() => window.last.item.origin), origin);
+    assert.equal(
+      await page.evaluate(() => window.last.item.near_view),
+      origin === "gps",
+    );
     assert.equal(await page.locator("details").count(), 0);
     assert.equal(await page.locator(".pin").count(), 3);
     await page
@@ -427,7 +438,14 @@ try {
   await click("mode:near");
   await page.getByText(/GPS is older/).waitFor();
   assert.equal(await page.locator(".map").count(), 0);
+  await click("gps-refresh");
+  await page.getByText("Silent GPS refresh · On").waitFor();
+  await page.getByText(/GPS · .*±22 m/).waitFor();
+  await checkLayout();
+  await click("gps-refresh");
+  await page.getByText("Silent GPS refresh · Off").waitFor();
   await click("mode:home");
+  assert.equal(await page.locator('[data-do="gps-refresh"]').count(), 0);
   await page.locator('[data-do="tab:3:probable"]').waitFor();
   // Exercise actual browser headers with HA's normal no-referrer policy.
   // Simulate OSM locally, including its image-format block response.

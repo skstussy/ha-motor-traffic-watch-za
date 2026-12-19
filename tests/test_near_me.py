@@ -4,10 +4,11 @@ import asyncio
 from copy import deepcopy
 from datetime import datetime, timedelta
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
+from custom_components.motor_traffic_watch_za import near_me
 from custom_components.motor_traffic_watch_za.const import DEFAULTS
 from custom_components.motor_traffic_watch_za.model import SAST
 from custom_components.motor_traffic_watch_za.near_me import NearMe, gps_fix, select_events
@@ -46,6 +47,119 @@ def test_location_quality():
             gps_fix(state, NOW, 5)
     with pytest.raises(Unavailable, match="15 minutes"):
         gps_fix(tracker(), NOW + timedelta(minutes=16), 3)
+
+
+def test_identical_phone_report_refreshes_age_without_changing_coordinates():
+    state = tracker(gps_accuracy=5)
+    state.last_reported = NOW + timedelta(minutes=16)
+    assert gps_fix(state, state.last_reported, 5) == (HOME, state.last_reported.timestamp(), 5)
+    with pytest.raises(Unavailable, match="15 minutes"):
+        gps_fix(state, state.last_reported + timedelta(minutes=16), 5)
+
+
+def phone_view():
+    state = tracker(gps_accuracy=5)
+    state.last_updated = datetime.now(SAST) - timedelta(minutes=16)
+    c = SimpleNamespace(
+        cfg={**DEFAULTS, "near_tracker": "device_tracker.phone"},
+        hass=Mock(),
+        client=SimpleNamespace(session=Mock()),
+        db={},
+        save=Mock(),
+    )
+    c.hass.states.get.return_value = state
+    view = NearMe(c)
+    view.phone_device = Mock(return_value="phone-id")
+    return view, state
+
+
+def test_refresh_requires_selected_device_and_viewer():
+    async def run():
+        view, state = phone_view()
+        view._request_location = AsyncMock()
+        with pytest.raises(Unavailable, match="15 minutes"):
+            await view.view_fix("admin")
+        view.set_refresh("admin", True)
+        for viewer in (None, "another-admin"):
+            with pytest.raises(Unavailable, match="15 minutes"):
+                await view.view_fix(viewer)
+        view.phone_device.return_value = "another-phone"
+        with pytest.raises(Unavailable, match="15 minutes"):
+            await view.view_fix("admin")
+        view.phone_device.return_value = "phone-id"
+        with pytest.raises(Unavailable, match="15 minutes"):
+            await view.snapshot()
+        state.last_updated = datetime.now(SAST)
+        assert (await view.view_fix("admin"))[0] == HOME
+        state.state = "unavailable"
+        with pytest.raises(Unavailable, match="unavailable"):
+            await view.view_fix("admin")
+        view.set_refresh("admin", False)
+        assert not view.refresh_enabled("admin")
+        view._request_location.assert_not_awaited()
+        view.c.hass.services.async_call.assert_not_called()
+
+    asyncio.run(run())
+
+
+def test_concurrent_stale_views_request_one_silent_update():
+    async def run():
+        view, state = phone_view()
+        view.set_refresh("admin", True)
+
+        async def dispatch(*args):
+            await asyncio.sleep(0)
+            state.last_updated = datetime.now(SAST)
+            state.attributes["latitude"] = -33.93
+
+        with (
+            patch.object(
+                near_me.device_action,
+                "async_validate_action_config",
+                return_value={"device_id": "phone-id"},
+            ) as validate,
+            patch.object(
+                near_me.device_action, "async_call_action_from_config", side_effect=dispatch
+            ) as send,
+        ):
+            fixes = await asyncio.gather(view.view_fix("admin"), view.view_fix("admin"))
+            assert all(fix[0] == [-33.93, HOME[1]] for fix in fixes)
+            validate.assert_awaited_once_with(
+                view.c.hass,
+                dict(
+                    domain="mobile_app",
+                    device_id="phone-id",
+                    type="notify",
+                    message="request_location_update",
+                ),
+            )
+            send.assert_awaited_once()
+        assert "latitude" not in str(view.c.db) and "longitude" not in str(view.c.db)
+
+    asyncio.run(run())
+
+
+def test_unanswered_request_stays_stale_and_reload_respects_cooldown():
+    async def run():
+        view, state = phone_view()
+        view.set_refresh("admin", True)
+        view._request_location = AsyncMock()
+        with (
+            patch.object(near_me, "GPS_WAIT", 0.01),
+            pytest.raises(Unavailable, match="not reported"),
+        ):
+            await view.view_fix("admin")
+        view._request_location.assert_awaited_once()
+        reloaded = NearMe(view.c)
+        reloaded.phone_device = view.phone_device
+        reloaded._request_location = AsyncMock()
+        with pytest.raises(Unavailable, match="limited"):
+            await reloaded.view_fix("admin")
+        reloaded._request_location.assert_not_awaited()
+        state.last_updated = datetime.now(SAST)
+        assert (await reloaded.view_fix("admin"))[0] == HOME
+
+    asyncio.run(run())
 
 
 def test_nearest_segment_crossing_radius_and_order():

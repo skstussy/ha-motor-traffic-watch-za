@@ -278,7 +278,7 @@ class TrafficCard extends HTMLElement {
     if (!this.nearMode || !this.data?.near_enabled) return;
     const token = ++this.revision;
     try {
-      const next = await this.call("near");
+      const next = await this.call("near", { near_view: !document.hidden });
       if (
         token !== this.revision ||
         this.busy ||
@@ -312,16 +312,20 @@ class TrafficCard extends HTMLElement {
   }
   renderNear() {
     const d = this.nearData;
+    const refresh = this.data.gps_refresh;
     const message =
       this.nearError ||
       (this.data.near_enabled
-        ? "Checking phone location…"
+        ? refresh
+          ? "Checking GPS and waiting for a fresh phone report if needed…"
+          : "Checking phone location…"
         : "Choose your Companion App tracker in the integration options. Near Me requires permission to read that tracker.");
     const opened = [...this.main.querySelectorAll("details[open]")].map(
       (el) => el.dataset.key,
     );
     this.main.innerHTML = `<header>${mark}<div class="grow"><h1>Motor Traffic Watch ZA</h1><div class="sub">Near Me${d ? " · " + d.radius + " km radius" : ""}</div></div>${this.modeSwitch()}</header>
       <div class="error" role="alert" style="color:var(--amber)"></div>
+      ${typeof refresh === "boolean" ? `<div class="row"><button type="button" data-do="gps-refresh" aria-pressed="${refresh}">Silent GPS refresh · ${refresh ? "On" : "Off"}</button><small class="grow">Ask the selected phone for a fresh location when GPS expires in Near Me. No traffic alerts.</small></div>` : ""}
       ${
         !d
           ? `<div class="message">${esc(message)}</div><div class="actions">${this.nearError ? button("retry", "Retry") : ""}<a href="/config/integrations/integration/motor_traffic_watch_za">Integration options</a></div>`
@@ -366,6 +370,23 @@ class TrafficCard extends HTMLElement {
         await this.read();
         return;
       }
+      if (act === "gps-refresh") {
+        const token = ++this.revision;
+        this.busy = true;
+        try {
+          const settings = await this.call("set_gps_refresh", {
+            enabled: !d.gps_refresh,
+          });
+          if (token !== this.revision || !this.isConnected) return;
+          d.gps_refresh = settings.gps_refresh;
+          this.nearError = null;
+          this.render();
+        } finally {
+          this.busy = false;
+        }
+        await this.read();
+        return;
+      }
       if (act === "check") {
         this.busy = true;
         const token = ++this.revision;
@@ -374,6 +395,7 @@ class TrafficCard extends HTMLElement {
           const trip = await this.call("check_route", {
             origin: this.origin,
             destination: this.selected,
+            near_view: this.nearMode && !document.hidden,
           });
           if (token !== this.revision || !this.isConnected) return;
           this.preview = trip;
@@ -557,7 +579,10 @@ class TrafficCard extends HTMLElement {
           this.view = null;
         } else {
           this.busy = true;
-          this.results = await this.call("search", v);
+          this.results = await this.call("search", {
+            ...v,
+            near_view: this.nearMode && !document.hidden,
+          });
         }
         this.render();
         return;

@@ -3,7 +3,9 @@
 import asyncio
 from datetime import datetime
 
+from homeassistant.components.device_automation import action as device_action
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 
 from .closures import closure_snapshot
 from .const import NAME
@@ -12,6 +14,12 @@ from .providers import Client, TomTom, Unavailable
 
 MAX_AGE = 15 * 60
 MIN_AREA_INTERVAL = 300
+GPS_WAIT = 12
+GPS_COOLDOWN = 15 * 60
+
+
+class StaleGPS(Unavailable):
+    """A valid phone report has expired."""
 
 
 def gps_fix(state, now, radius):
@@ -25,9 +33,14 @@ def gps_fix(state, now, radius):
         accuracy = float(attrs.get("gps_accuracy", 0))
     except (ValueError, KeyError, TypeError, OverflowError):
         raise Unavailable("Exact GPS coordinates in South Africa are required.") from None
-    updated = state.last_updated.timestamp()
-    if not -60 <= now.timestamp() - updated <= MAX_AGE:
-        raise Unavailable("GPS is older than 15 minutes. Refresh the Companion App.")
+    # Stationary phones can report identical coordinates and attributes. HA
+    # advances last_reported even when last_updated stays unchanged.
+    updated = getattr(state, "last_reported", state.last_updated).timestamp()
+    age = now.timestamp() - updated
+    if age > MAX_AGE:
+        raise StaleGPS("GPS is older than 15 minutes. Refresh the Companion App.")
+    if age < -60:
+        raise Unavailable("GPS timestamp is in the future. Check the system clock.")
     if not 0 <= accuracy <= min(1000, radius * 500):
         raise Unavailable("GPS accuracy is too low. Enable precise location.")
     return pos, updated, accuracy
@@ -53,11 +66,90 @@ class NearMe:
         # success times and the mobile search cache separate.
         self.tom = TomTom(Client(c.client.session, c.cfg, c.db, c.save, mobile=True))
         self.lock = asyncio.Lock()
+        self.refresh_lock = asyncio.Lock()
         self.area = None
         self.next_area = 0
         self.area_error = None
         self.sent = {}
         self.notice = None
+
+    def phone_device(self):
+        """Resolve the configured entity, never a browser-supplied notification target."""
+        tracker = self.cfg["near_tracker"]
+        if not tracker:
+            return None
+        entry = er.async_get(self.c.hass).async_get(tracker)
+        return entry.device_id if entry and entry.platform == "mobile_app" else None
+
+    def refresh_enabled(self, user_id):
+        device = self.phone_device()
+        return bool(device and self.c.db.get("gps_refresh", {}).get(user_id) == device)
+
+    def set_refresh(self, user_id, enabled):
+        device = self.phone_device()
+        if not device or type(enabled) is not bool:
+            raise Unavailable("Choose a registered Companion App tracker first.")
+        settings = self.c.db.setdefault("gps_refresh", {})
+        if enabled:
+            settings[user_id] = device
+        else:
+            settings.pop(user_id, None)
+        self.c.save()
+
+    async def _request_location(self, device):
+        hass = self.c.hass
+        action = await device_action.async_validate_action_config(
+            hass,
+            {
+                "domain": "mobile_app",
+                "device_id": device,
+                "type": "notify",
+                "message": "request_location_update",
+            },
+        )
+        if action["device_id"] != device or self.phone_device() != device:
+            raise Unavailable("The selected phone changed. Reopen Near Me.")
+        await device_action.async_call_action_from_config(hass, action, {}, None)
+
+    async def view_fix(self, user_id):
+        """Only an opted-in administrator's active Near Me view may wake a phone."""
+        try:
+            return self.fix()
+        except StaleGPS:
+            if not user_id or not self.refresh_enabled(user_id):
+                raise
+        async with self.refresh_lock:
+            # Other cards may already have obtained a fresh report.
+            try:
+                return self.fix()
+            except StaleGPS:
+                if not self.refresh_enabled(user_id):
+                    raise
+            now = datetime.now(SAST).timestamp()
+            last = self.c.db.get("gps_requested_at", 0)
+            if 0 <= now - last < GPS_COOLDOWN:
+                raise Unavailable(
+                    "Waiting for fresh GPS. Near Me will check again automatically. "
+                    "Silent requests are limited to one every 15 minutes."
+                )
+            self.c.db["gps_requested_at"] = now
+            self.c.save()
+            try:
+                async with asyncio.timeout(GPS_WAIT):
+                    await self._request_location(self.phone_device())
+                    while True:
+                        try:
+                            return self.fix()
+                        except StaleGPS:
+                            await asyncio.sleep(0.5)
+            except TimeoutError:
+                raise Unavailable(
+                    "The phone has not reported fresh GPS yet. Near Me will check again automatically."
+                ) from None
+            except (HomeAssistantError, KeyError, ValueError):
+                raise Unavailable(
+                    "Silent GPS request failed. Check the phone's Mobile App registration."
+                ) from None
 
     def fix(self):
         tracker = self.cfg["near_tracker"]
