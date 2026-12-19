@@ -6,7 +6,9 @@
 | Card missing | Complete integration setup first. Hard refresh the frontend or reset the Companion frontend cache. The card is registered as an extra JS module. Avoid duplicate resource entries. |
 | Setup rejects location | Check home latitude and longitude. Use negative latitude and positive longitude for South Africa. Reload after a home-location change. |
 | Map only | Choose an incident provider, enable a route during the current window or add a road sample. Text search and routing need TomTom. Coordinate search needs no key. |
-| Base tiles unavailable | Check browser connectivity and filtering for tile.openstreetmap.org. Confirm the editor permits public tiles. There is no bulk offline download. |
+| Map shows Access blocked or HTTP 403 | Update to v1.0.1 and refresh the dashboard. Check that the browser or proxy allows the site origin as the referrer for `https://tile.openstreetmap.org`. The card pauses requests after a 403 and keeps markers visible. If the block persists, disable public tiles in the card editor and review the [OpenStreetMap tile policy](https://operations.osmfoundation.org/policies/tiles/). |
+| HTTP 429 on the map | The tile service has limited requests. Leave public tiles off until the limit clears. Avoid repeated reloads. |
+| Base tiles unavailable | Check browser connectivity and filtering for `tile.openstreetmap.org`. Confirm the editor permits public tiles. Traffic markers and provider reports work independently of the basemap. |
 | HTTP 401 or 403 | Verify the application key, permitted products, region, licence and restrictions in the provider console. Re-enter the key in Configure. A cooldown can persist across reloads. |
 | HTTP 400, 404 or invalid response | Check route endpoints, provider availability and supported API versions. A location may have no supported road. Try a nearby major road and review the Settings status. |
 | Rate limited or cap reached | Check the retry time and monthly counts. Lengthen the interval or shorten monitoring windows. Check the actual provider account before increasing caps. |

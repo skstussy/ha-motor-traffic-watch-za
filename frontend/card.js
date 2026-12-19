@@ -574,6 +574,81 @@ class TrafficCard extends HTMLElement {
       ? `<div class="row" style="margin-top:12px"><small>${this.selected.map((x) => x.toFixed(5)).join(", ")}</small><div class="actions">${button("route:here", "Route here", "primary")}${button("road:here", "Watch segment")}</div></div>`
       : "";
   }
+  addBaseMap(map) {
+    const warn = (message) => {
+      if (this.map !== map) return;
+      const box = map.getContainer();
+      let note = box.parentElement.querySelector(".maperr");
+      if (!note) {
+        note = document.createElement("small");
+        note.className = "maperr";
+        note.setAttribute("role", "status");
+        box.after(note);
+      }
+      note.textContent = message;
+    };
+    if (this.tileDenial) {
+      warn(this.tileDenial);
+      return;
+    }
+    const layer = L.gridLayer({
+      maxZoom: 19,
+      updateWhenIdle: true,
+      updateWhenZooming: false,
+      attribution:
+        '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
+    });
+    const pending = new Map();
+    layer.on("tileunload", ({ tile }) => pending.get(tile)?.abort());
+    layer.createTile = ({ x, y, z }, done) => {
+      const img = document.createElement("img");
+      img.alt = "";
+      const controller = new AbortController();
+      pending.set(img, controller);
+      const load = async () => {
+        let url;
+        try {
+          // Home Assistant defaults to no-referrer. OSM needs an accurate
+          // origin, but never the dashboard path, query string or credentials.
+          const response = await fetch(
+            `https://tile.openstreetmap.org/${z}/${x}/${y}.png`,
+            {
+              referrerPolicy: "strict-origin",
+              credentials: "omit",
+              signal: controller.signal,
+            },
+          );
+          // A blocked request can return a valid PNG containing an error.
+          if (!response.ok) {
+            if ([403, 429].includes(response.status)) {
+              this.tileDenial = `OpenStreetMap declined map tiles (HTTP ${response.status}). Tile requests paused. Traffic markers remain available. Check browser filtering before reloading.`;
+              warn(this.tileDenial);
+              layer.remove();
+              return;
+            }
+            throw new Error("Map tile request failed");
+          }
+          url = URL.createObjectURL(await response.blob());
+          img.src = url;
+          await img.decode();
+          if (!controller.signal.aborted) done(null, img);
+        } catch (error) {
+          if (!controller.signal.aborted) {
+            warn(
+              "Base tiles unavailable. Check browser connectivity and tile permissions. Traffic markers remain available.",
+            );
+            done(error, img);
+          }
+        } finally {
+          if (url) URL.revokeObjectURL(url);
+          pending.delete(img);
+        }
+      };
+      load();
+      return img;
+    };
+    layer.addTo(map);
+  }
   initMap() {
     let d = this.data;
     const map = (this.map = L.map(this.main.querySelector(".map"), {
@@ -584,21 +659,7 @@ class TrafficCard extends HTMLElement {
       zoomAnimation: false,
     }));
     L.control.attribution({ prefix: false }).addTo(map);
-    if (this.config.tiles)
-      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        maxZoom: 19,
-        attribution:
-          '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
-      })
-        .addTo(map)
-        .on("tileerror", () => {
-          const box = this.main.querySelector(".map");
-          if (box && !box.nextElementSibling.classList.contains("maperr"))
-            box.insertAdjacentHTML(
-              "afterend",
-              '<small class="maperr">Base tiles unavailable</small>',
-            );
-        });
+    if (this.config.tiles) this.addBaseMap(map);
     if (this.view) map.setView(...this.view);
     else if (this.selected && this.tab === 1) map.setView(this.selected, 14);
     else if (this.focus?.line && this.tab === 1)
@@ -926,7 +987,10 @@ class Editor extends HTMLElement {
         .join("") +
       [
         ["home", "Show home marker"],
-        ["tiles", "Load public OpenStreetMap tiles"],
+        [
+          "tiles",
+          "Load public OpenStreetMap tiles (shares site origin and visible area)",
+        ],
       ]
         .map(
           ([k, s]) =>

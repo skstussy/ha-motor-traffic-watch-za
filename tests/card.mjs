@@ -16,10 +16,11 @@ try {
   await page.route("http://localhost:7824/**", (r) =>
     r.fulfill({
       contentType: "text/html",
+      headers: { "Referrer-Policy": "no-referrer" },
       body: '<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#071224;padding:10px;font:14px system-ui;color:#c0d4ed}aside{text-align:center;padding:4px 0 12px;font-weight:700;letter-spacing:2px}</style><aside>ILLUSTRATIVE TEST DATA · NO LIVE FEED</aside><motor-traffic-watch-za></motor-traffic-watch-za>',
     }),
   );
-  await page.goto("http://localhost:7824/");
+  await page.goto("http://localhost:7824/dashboard/overview?private=test");
   await page.addScriptTag({
     path: component + "/www/motor-traffic-watch-za.js",
   });
@@ -343,6 +344,43 @@ try {
   assert.equal(await metricCount("probable"), "1");
   await click("tab:3");
   assert.equal(await category.inputValue(), "All");
+  // Exercise actual browser headers with HA's normal no-referrer policy.
+  // Simulate OSM locally, including its image-format block response.
+  const tileRequests = [];
+  let tileStatus = 200;
+  await page.route("https://tile.openstreetmap.org/**", async (r) => {
+    tileRequests.push(r.request().headers());
+    await r.fulfill({
+      status: tileStatus,
+      headers: { "Access-Control-Allow-Origin": "*" },
+      contentType: "image/png",
+      body: fs.readFileSync(component + "/brand/icon.png"),
+    });
+  });
+  const setTiles = (tiles) =>
+    page.evaluate((tiles) => card.setConfig({ tiles, tab: "Overview" }), tiles);
+  await setTiles(false);
+  assert.equal(tileRequests.length, 0);
+  await setTiles(true);
+  await page.locator(".leaflet-tile-loaded").first().waitFor();
+  assert.ok(tileRequests.length > 0);
+  for (const headers of tileRequests) {
+    assert.equal(headers.referer, "http://localhost:7824/");
+    assert.equal(headers.cookie, undefined);
+  }
+  assert.equal(await page.locator(".maperr").count(), 0);
+  tileStatus = 403;
+  await setTiles(true);
+  await page.getByText(/OpenStreetMap declined map tiles/).waitFor();
+  assert.equal(await page.locator(".maperr").count(), 1);
+  assert.equal(await page.locator(".leaflet-tile").count(), 0);
+  assert.ok((await page.locator(".map .pin").count()) > 0);
+  const blockedCount = tileRequests.length;
+  await click("tab:1");
+  await page.getByText(/HTTP 403/).waitFor();
+  assert.equal(tileRequests.length, blockedCount);
+  await setTiles(false);
+  assert.equal(await page.locator(".maperr").count(), 0);
   await page.evaluate(() => {
     card.hass = {
       callWS: async () => {
@@ -354,7 +392,7 @@ try {
   await page.getByText(/Traffic unavailable/).waitFor();
   assert.deepEqual(errors, []);
   console.log(
-    "Card passed · closure counts and filters, tabs, forms, map, mobile overflow, offline",
+    "Card passed · closure counts and filters, tabs, forms, map, tile referrer and 403 fallback, mobile overflow, offline",
   );
 } finally {
   await browser.close();
