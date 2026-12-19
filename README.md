@@ -4,7 +4,7 @@
 
 A South African commuting dashboard and background road monitor for Home Assistant. Save a journey, sample a busy interchange, and get a Companion notification when a disruption could affect your drive.
 
-[Free TomTom setup](#set-up-tomtom-for-free) · [User manual](docs/guide.md) · [Providers and costs](docs/providers.md) · [Troubleshooting](docs/troubleshooting.md) · [MIT licence](LICENSE)
+[Free TomTom setup](#set-up-tomtom-for-free) · [i-TRAFFIC key and cameras](#request-an-i-traffic-key-and-camera-permission) · [User manual](docs/guide.md) · [Providers and costs](docs/providers.md) · [Troubleshooting](docs/troubleshooting.md) · [MIT licence](LICENSE)
 
 ![Illustrative Cape Town overview](docs/overview.png)
 
@@ -64,7 +64,7 @@ Open **Settings → Devices & services → Add integration → Motor Traffic Wat
 | --- | --- |
 | TomTom application key | Paste the full copied key |
 | Incident provider | `tomtom` |
-| i-TRAFFIC developer key, permission and cameras | Leave the key blank and both switches off. These require separate access. |
+| i-TRAFFIC developer key, permission and cameras | Leave the key blank and both switches off until you have [i-TRAFFIC permission](#request-an-i-traffic-key-and-camera-permission). |
 | Home radius | 20 km |
 | Routes and flow | 10 minutes |
 | Reports and camera discovery | 20 minutes |
@@ -86,6 +86,39 @@ Saving the form checks the settings. Each API checks the key on its first reques
 4. **Flow** · Tap a point on a nearby major road, select **Watch segment**, name it and save. Look for a speed in **Favourite roads**. Saving just a road name without coordinates does not request flow data.
 
 **Idle** means the product hasn’t been called yet. For **HTTP 401/403**, verify the copied key and assigned products, then check **Retry after**. For **Rate limited** or **Local cap reached**, review both usage displays before changing limits. See [troubleshooting](docs/troubleshooting.md) and [Companion notifications](docs/guide.md#notifications-and-automations).
+
+## Request an i-TRAFFIC key and camera permission
+
+**You can keep using TomTom while you wait.** For cameras, obtain both a developer key for `GetCameras` and written permission covering automated retrieval and display of snapshots. A working key alone does not establish image rights. The Home Assistant switches record your permissions. They do not apply for access.
+
+### Ask SANRAL for access
+
+1. Open [SANRAL’s i-TRAFFIC website](https://www.i-traffic.co.za/). In the footer, read **Extras → API Documentation → GetCameras** and **About → Terms and Conditions**. The API guide requires a developer key. The website terms restrict automated copying and require written consent for republication. The public pages do not specify a self-service key application, developer fees or an approval timeline. **Register** creates a traveller account.
+2. In the footer, choose **About → Contact Us**. Enter your name and reply email. Change **Comment Type** from **Compliment** to **Question**. Choose the relevant **Region**. If your area is missing, explain the actual area in the comment and ask for referral to the appropriate team.
+3. Adapt the request below to your intended use. Add `GetEvents` if you also want agency incident reports. Mention any remote, shared, commercial or public display you intend. Select **Submit** and keep the written reply. Never send passwords, keys or your precise home coordinates.
+
+> Hello SANRAL i-TRAFFIC team,
+>
+> How can I apply for an i-TRAFFIC developer key for GetCameras? I would also like written permission to retrieve and display camera snapshots for [roads and region] on a private Home Assistant dashboard for [intended viewers].
+>
+> I use Motor Traffic Watch ZA v1.0.0. My server would check the camera directory every 20 minutes, even when the dashboard is closed, and filter the results locally. It would fetch still images on request and refresh favourites and previously viewed images while the Cameras tab is open. The integration caches images in memory for three minutes. I do not intend to record video or republish images publicly.
+>
+> Could you confirm which cameras, viewers and uses are permitted, and any fees, attribution, refresh, caching or expiry conditions? Please send the application steps or forward this enquiry to the team responsible for API access and camera licensing. Thank you.
+
+### Configure only the access granted
+
+Open **Settings → Devices & services → Motor Traffic Watch ZA → Configure**. Enter the issued **i-TRAFFIC developer key** and select **I have permission to use the i-TRAFFIC API** only once authorised.
+
+| What SANRAL has authorised | Incident provider | Discover cameras |
+| --- | --- | --- |
+| No approval yet | `tomtom` with a TomTom key, or `none` | Off. Leave both permission switches off. |
+| `GetEvents` for reports only | `itraffic` | Off |
+| `GetCameras` with snapshot display rights only | `tomtom` with a TomTom key, or `none` | On |
+| Both endpoints and snapshot display | `itraffic` for agency reports, or keep `tomtom` | On |
+
+Set **Reports and camera discovery (minutes)** to an approved interval. The default is 20 minutes. The API guide lists 10 calls per 60 seconds. The integration shares that budget across i-TRAFFIC reports, camera discovery and snapshot requests. The discovery interval does **not** change the three-minute image cache. If the permission covers only certain cameras, viewers or refresh rates that v1.0.0 cannot enforce, leave discovery off. All users with card access can see eligible cameras within your radius.
+
+Save, check **Settings → i-TRAFFIC** on the card, then open **Cameras → Check snapshot** for an eligible camera. **Checked** is the retrieval time. **Modified** is shown only if the server supplies it. A successful directory request does not guarantee a displayable image. Blocked or disabled cameras, redirects, third-party hosts and URLs with query strings are excluded. See [camera limitations](docs/guide.md#cameras) and [troubleshooting](docs/troubleshooting.md).
 
 ## Architecture and privacy
 
