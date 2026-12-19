@@ -5,6 +5,7 @@ from homeassistant.components import websocket_api
 from homeassistant.helpers import entity_registry as er
 
 from .const import DOMAIN
+from .model import point
 from .providers import Unavailable
 
 try:
@@ -23,6 +24,8 @@ def register(hass):
         vol.Required("action"): vol.In(
             [
                 "read",
+                "near",
+                "check_route",
                 "search",
                 "snapshot",
                 "route",
@@ -50,18 +53,44 @@ async def command(hass, connection, msg):
             "sensor", DOMAIN, DOMAIN + "_availability"
         )
         if (
-            action not in ("read", "snapshot")
+            action not in ("read", "snapshot", "near")
             or not entity
             or not connection.user.permissions.check_entity(entity, POLICY_READ)
         ):
             connection.send_error(mid, "unauthorized", "Administrator access required")
             return
+    tracker = c.cfg["near_tracker"]
+    can_locate = bool(
+        tracker
+        and (
+            connection.user.is_admin
+            or connection.user.permissions.check_entity(tracker, POLICY_READ)
+        )
+    )
+    if action == "near" and not can_locate:
+        connection.send_error(
+            mid, "unauthorized", "Near Me is disabled or tracker access is unavailable"
+        )
+        return
     try:
-        if action == "search":
+        if action == "near":
+            result = await c.near.snapshot()
+        elif action == "check_route":
+            origin = item["origin"]
+            if origin not in ("home", "gps"):
+                raise ValueError
+            start = c.near.fix()[0] if origin == "gps" else c.home
+            destination = point(item["destination"])
+            trip = await c.tom.route(start, destination)
+            # Only TomTom traffic sections for the chosen primary itinerary.
+            # Never mix radius results or alternative routes into this list.
+            result = {k: v for k, v in trip.items() if k != "alternatives"}
+        elif action == "search":
             query = item["query"].strip()
             if not 2 <= len(query) <= 120:
                 raise ValueError
-            result = await c.tom.search(query, c.home)
+            center = c.near.fix()[0] if item.get("origin") == "gps" else c.home
+            result = await c.tom.search(query, center)
         elif action == "snapshot":
             camera = next((v for v in c.cameras if v["id"] == item["id"] and v["enabled"]), None)
             if not camera:
@@ -70,7 +99,7 @@ async def command(hass, connection, msg):
         else:
             if action != "read":
                 await c.edit(action, item)
-            result = {**c.data, "usage": c.client.usage()}
+            result = {**c.data, "usage": c.client.usage(), "near_enabled": can_locate}
     except Unavailable as exc:
         connection.send_error(mid, "unavailable", str(exc))
     except (ValueError, TypeError, KeyError, AttributeError, OverflowError):

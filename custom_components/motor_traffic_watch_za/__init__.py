@@ -41,6 +41,8 @@ async def async_setup_entry(hass, entry):
 
     async def tick(now):
         await coordinator.async_refresh()
+        if coordinator.cfg["near_alerts"]:
+            await coordinator.near.notify()
 
     entry.async_on_unload(async_track_utc_time_change(hass, tick, second=0))
     entry.async_on_unload(entry.add_update_listener(_reload))

@@ -4,6 +4,7 @@ import re
 
 from homeassistant import config_entries
 from homeassistant.core import callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import selector
 
 from .const import DEFAULTS, DOMAIN, NAME
@@ -26,11 +27,22 @@ def schema(values, options=False):
         key = vol.Required(k, default=values.get(k, v))
         if k == "incidents":
             keys[key] = vol.In(["tomtom", "itraffic", "none"])
-        elif k == "notify":
+        elif k == "near_tracker":
+            suggestion = {"suggested_value": values[k]} if values.get(k) else {}
+            keys[vol.Optional(k, description=suggestion)] = selector.EntitySelector(
+                selector.EntitySelectorConfig(
+                    filter={"domain": "device_tracker", "integration": "mobile_app"}
+                )
+            )
+        elif k in ("notify", "near_notify"):
             keys[vol.Optional(k, description={"suggested_value": values.get(k, "")})] = str
         elif type(v) is int:
             low, high = (
-                (1, 45) if k == "radius" else (0, 1000000) if k.endswith("_limit") else (1, 180)
+                (1, 45)
+                if k in ("radius", "near_radius")
+                else (0, 1000000)
+                if k.endswith("_limit")
+                else (1, 180)
             )
             keys[key] = vol.All(vol.Coerce(int), vol.Range(min=low, max=high))
         else:
@@ -60,6 +72,22 @@ def validate(hass, submitted, old):
             clock(data[k])
     except ValueError:
         return data, "invalid"
+    data["near_notify"] = data["near_notify"].strip()
+    tracker = data["near_tracker"]
+    record = er.async_get(hass).async_get(tracker) if tracker else None
+    if tracker and (
+        not tracker.startswith("device_tracker.")
+        or record is None
+        or record.platform != "mobile_app"
+        or data["incidents"] == "none"
+    ):
+        return data, "near_settings"
+    if data["near_alerts"] and not (tracker and data["near_notify"]):
+        return data, "near_settings"
+    if data["near_notify"] and not re.fullmatch(
+        r"notify\.mobile_app_[a-z0-9_]+", data["near_notify"]
+    ):
+        return data, "near_settings"
     data["notify"] = data["notify"].strip()
     if data["notify"] and not re.fullmatch(r"notify\.mobile_app_[a-z0-9_]+", data["notify"]):
         return data, "invalid"

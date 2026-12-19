@@ -138,6 +138,9 @@ class TrafficCard extends HTMLElement {
     };
     this.photos = new Map();
     this.filter = "All";
+    this.origin = "home";
+    this.nearMode = false;
+    this.revision = 0;
     this.shadowRoot.innerHTML =
       "<style>" +
       leaflet.replace(/url\([^)]+\)/g, "none") +
@@ -159,6 +162,7 @@ class TrafficCard extends HTMLElement {
         this.layers[el.dataset.layer] = el.checked;
         this.draw();
       }
+      if (el.name === "origin" && !this.busy) this.origin = el.value;
       if (el.name === "filter") {
         this.filter = el.value;
         this.render();
@@ -168,6 +172,7 @@ class TrafficCard extends HTMLElement {
   setConfig(v) {
     this.config = { ...TrafficCard.getStubConfig(), ...v };
     this.tab = Math.max(0, tabs.indexOf(v.tab));
+    this.resetMode(false);
     this.theme();
     this.render();
   }
@@ -187,6 +192,7 @@ class TrafficCard extends HTMLElement {
     if (this._h) this.start();
   }
   disconnectedCallback() {
+    this.resetMode(false);
     clearInterval(this.timer);
     this.started = false;
     this.cleanup();
@@ -216,8 +222,18 @@ class TrafficCard extends HTMLElement {
       this.main.classList.contains("expanded")
     )
       return;
+    if (
+      this.preview ||
+      this.results?.length ||
+      (this.selected && this.tab === 1)
+    )
+      return;
+    if (this.nearMode) return this.readNear();
+    const token = this.revision;
     try {
       const d = await this.call("read");
+      if (token !== this.revision || this.preview || this.results?.length)
+        return;
       if (
         this.busy ||
         this.editing ||
@@ -237,13 +253,95 @@ class TrafficCard extends HTMLElement {
       this.offline = false;
       if (changed) this.render();
     } catch {
+      if (token !== this.revision) return;
       this.offline = true;
       this.render();
     }
   }
+  resetMode(near) {
+    this.revision++;
+    this.nearMode = near;
+    this.nearData =
+      this.nearError =
+      this.preview =
+      this.results =
+      this.selected =
+      this.destName =
+      this.view =
+      this.focus =
+      this.editing =
+        null;
+    this.filter = "All";
+    this.origin = near ? "gps" : "home";
+  }
+  async readNear() {
+    if (!this.nearMode || !this.data?.near_enabled) return;
+    const token = ++this.revision;
+    try {
+      const next = await this.call("near");
+      if (
+        token !== this.revision ||
+        this.busy ||
+        this.preview ||
+        this.selected ||
+        this.results?.length ||
+        !this.isConnected
+      )
+        return;
+      const old = this.nearData;
+      if (
+        old?.updated === next.updated &&
+        old?.last === next.last &&
+        old?.notice === next.notice &&
+        old?.radius === next.radius &&
+        old?.notifications === next.notifications
+      )
+        return;
+      if (old?.updated !== next.updated) this.view = null;
+      this.nearData = next;
+      this.nearError = null;
+    } catch (e) {
+      if (token !== this.revision) return;
+      this.nearData = null;
+      this.nearError = e.message || "Near Me unavailable";
+    }
+    this.render();
+  }
+  modeSwitch() {
+    return `<div class="modes" role="group" aria-label="Monitoring area"><button data-do="mode:home" aria-pressed="${!this.nearMode}">Home</button><button data-do="mode:near" aria-pressed="${this.nearMode}">${ico(1)} Near Me</button></div>`;
+  }
+  renderNear() {
+    const d = this.nearData;
+    const message =
+      this.nearError ||
+      (this.data.near_enabled
+        ? "Checking phone location…"
+        : "Choose your Companion App tracker in the integration options. Near Me requires permission to read that tracker.");
+    const opened = [...this.main.querySelectorAll("details[open]")].map(
+      (el) => el.dataset.key,
+    );
+    this.main.innerHTML = `<header>${mark}<div class="grow"><h1>Motor Traffic Watch ZA</h1><div class="sub">Near Me${d ? " · " + d.radius + " km radius" : ""}</div></div>${this.modeSwitch()}</header>
+      <div class="error" role="alert" style="color:var(--amber)"></div>
+      ${
+        !d
+          ? `<div class="message">${esc(message)}</div><div class="actions">${this.nearError ? button("retry", "Retry") : ""}<a href="/config/integrations/integration/motor_traffic_watch_za">Integration options</a></div>`
+          : `<div class="stack">
+        <div class="row"><strong>${d.events.length} nearby report${d.events.length === 1 ? "" : "s"}</strong>${badge(d.notifications ? "Proximity alerts on" : "Proximity alerts off", d.notifications ? "mint" : "muted")}</div>
+        <small>GPS · ${time(d.updated)} SAST${d.accuracy ? " · ±" + Math.round(d.accuracy) + " m" : ""} · Traffic · ${time(d.last)} SAST</small>
+        ${d.notice ? empty(esc(d.notice)) : ""}
+        ${this.mapBox(true)}
+        ${this.preview ? "" : this.incidents(d)}
+      </div><footer><span>${d.provider === "tomtom" ? "© TomTom" : "SANRAL i-TRAFFIC"}${this.preview && d.provider !== "tomtom" ? " · © TomTom Routing" : ""}</span><span>v${esc(this.data.version)}</span></footer>`
+      }`;
+    if (d) {
+      for (const el of this.main.querySelectorAll("details"))
+        el.open = opened.includes(el.dataset.key);
+      this.initMap();
+    }
+  }
   error(e) {
-    this.main.querySelector(".error").textContent =
-      e.message || "Request failed";
+    const output = this.main.querySelector(".error");
+    if (output) output.textContent = e.message || "Request failed";
   }
   async save(action, item) {
     this.busy = true;
@@ -260,7 +358,51 @@ class TrafficCard extends HTMLElement {
     let [act, k] = cmd.split(":");
     let d = this.data;
     try {
+      if (act === "mode") {
+        if ((k === "near") === this.nearMode) return;
+        this.resetMode(k === "near");
+        this.tab = this.nearMode ? 1 : 0;
+        this.render();
+        await this.read();
+        return;
+      }
+      if (act === "check") {
+        this.busy = true;
+        const token = ++this.revision;
+        this.main.querySelector(".error").textContent = "Checking route…";
+        try {
+          const trip = await this.call("check_route", {
+            origin: this.origin,
+            destination: this.selected,
+          });
+          if (token !== this.revision || !this.isConnected) return;
+          this.preview = trip;
+          this.view = null;
+          this.render();
+        } finally {
+          this.busy = false;
+        }
+        return;
+      }
+      if (act === "cleartrip") {
+        this.preview =
+          this.selected =
+          this.destName =
+          this.results =
+          this.view =
+            null;
+        this.render();
+        await this.read();
+        return;
+      }
+      if (act === "hazard") {
+        const h = this.preview.hazards[k];
+        this.map.fitBounds(h.line, { maxZoom: 15, padding: [30, 30] });
+        this.map.getContainer().scrollIntoView({ block: "center" });
+        return;
+      }
       if (act === "tab") {
+        this.preview = this.destName = null;
         this.results = null;
         this.tab = +k;
         this.editing = null;
@@ -302,6 +444,11 @@ class TrafficCard extends HTMLElement {
       }
       if (act === "fit") {
         this.view = null;
+        if (this.preview) {
+          this.render();
+          return;
+        }
+        this.results = this.destName = null;
         this.focus = null;
         this.selected = null;
       }
@@ -313,11 +460,14 @@ class TrafficCard extends HTMLElement {
       }
       if (act === "pin") {
         this.tab = 1;
-        this.selected = d.events[k].point;
+        const event = (this.nearMode ? this.nearData : d).events[k];
+        this.selected = event.point;
+        this.destName = event.road;
         this.view = null;
       }
       if (act === "found") {
         this.selected = this.results[k].point;
+        this.destName = this.results[k].name;
         this.results = null;
         this.view = null;
       }
@@ -400,7 +550,8 @@ class TrafficCard extends HTMLElement {
       v = Object.fromEntries(f);
     try {
       if (form.id === "search") {
-        this.results = null;
+        this.results = this.destName = this.selected = null;
+        this.origin = v.origin || this.origin;
         if (/^-?[\d.]+\s*,/.test(v.query)) {
           this.selected = parsePoint(v.query);
           this.view = null;
@@ -441,6 +592,7 @@ class TrafficCard extends HTMLElement {
         button("retry", "Retry");
       return;
     }
+    if (this.nearMode) return this.renderNear();
     const stale = Date.now() / 1000 - d.checked > 180;
     const status = stale
       ? "Delayed"
@@ -454,7 +606,7 @@ class TrafficCard extends HTMLElement {
     const open = [...this.main.querySelectorAll("details[open]")].map(
       (el) => el.dataset.key,
     );
-    this.main.innerHTML = `<header>${mark}<div class="grow"><h1>Motor Traffic Watch ZA</h1><div class="sub">South Africa · ${d.radius} km radius · ${time(d.checked)} SAST</div></div>${badge(status, stale || d.errors.length ? "amber" : status === "Map only" ? "blue" : "mint")}</header>
+    this.main.innerHTML = `<header>${mark}<div class="grow"><h1>Motor Traffic Watch ZA</h1><div class="sub">South Africa · ${d.radius} km radius · ${time(d.checked)} SAST</div></div>${this.modeSwitch()}${badge(status, stale || d.errors.length ? "amber" : status === "Map only" ? "blue" : "mint")}</header>
     <nav aria-label="Traffic views">${tabs.map((s, i) => button("tab:" + i, s, this.tab === i ? "active" : "", i)).join("")}</nav>
     <div class="error" role="alert" style="color:var(--amber)"></div>
     ${stale ? '<div class="message">Refresh delayed. Values below are from the last check.</div>' : ""}
@@ -528,7 +680,7 @@ class TrafficCard extends HTMLElement {
   }
   noReports() {
     return empty(
-      this.data.covered
+      (this.nearMode ? this.nearData : this.data).covered
         ? "No reports returned in this radius."
         : "Incident data unavailable. Check your provider in Settings.",
     );
@@ -543,35 +695,59 @@ class TrafficCard extends HTMLElement {
         .join("") || empty("Track a highway, local road or interchange.")
     );
   }
+  tripPanel() {
+    const trip = this.preview;
+    return `<div class="stack journey">
+      <div class="row"><h3>${this.origin === "gps" ? "Companion GPS" : "Home"} → ${esc(this.destName || pointText(this.selected))}</h3><div class="actions">${button("check", "Recheck")}${button("cleartrip", "Close route")}</div></div>
+      ${info({ Distance: trip.km + " km", "Travel time": mins(trip.minutes), Arrival: time(trip.arrival) + " SAST", [trip.traffic_delay != null ? "Traffic delay" : "Extra vs " + (trip.baseline || "normal")]: mins(trip.traffic_delay ?? trip.delay) })}
+      <small>TomTom Routing · ${time(trip.at, true)} SAST · Snapshot of the primary route</small>
+      <h3>On this route · ${trip.hazards.length}</h3>
+      ${trip.hazards.map((h, i) => button("hazard:" + i, `<b>${i + 1} · ${esc(h.kind)}</b><span>${h.start_km} km from start${h.delay != null ? " · " + mins(h.delay) + " delay" : ""}</span>`, "item")).join("") || empty("TomTom reported no traffic sections on this route.")}
+      <small>Only issues assigned to the suggested route are shown. Nearby roads and closures the route avoids are excluded.</small>
+    </div>`;
+  }
   mapBox(live) {
-    return `<section class="${live ? "live" : ""}"><div class="row"><h2>Traffic map</h2><div class="actions">${live ? button("fit", "Recenter", "plain") : button("tab:1", "Explore", "plain", 1)}${button("full:map", "Full", "", 7)}</div></div>
+    const keys = this.nearMode
+      ? ["events", "radius"]
+      : Object.keys(this.layers);
+    return `<section class="${live ? "live" : ""}"><div class="row"><h2>${this.preview ? "Route check" : "Traffic map"}</h2><div class="actions">${live ? button("fit", "Recenter", "plain") : button("tab:1", "Explore", "plain", 1)}${button("full:map", "Full", "", 7)}</div></div>
     ${
-      live
-        ? `<form id="search" class="actions maptools"><input class="grow" aria-label="Search" placeholder="Road, suburb, town or lat, lon" name="query" required maxlength="120"><button class="primary">Search</button></form>
+      live && !this.preview
+        ? `<form id="search" class="actions maptools">
+        <label>From <select name="origin" aria-label="Start location"><option value="home">Home</option>${this.data.near_enabled ? `<option value="gps" ${this.origin === "gps" ? "selected" : ""}>Companion GPS</option>` : ""}</select></label>
+        <input class="grow" aria-label="Search" placeholder="Destination or lat, lon" name="query" required maxlength="120"><button class="primary">Search</button></form>
     ${this.results ? this.results.map((v, i) => button("found:" + i, esc(v.name), "item")).join("") || empty("No results") : ""}
-    <div class="actions maptools">${Object.keys(this.layers)
-      .map(
-        (k) =>
-          `<label><input type="checkbox" data-layer="${k}" ${this.layers[k] ? "checked" : ""}>${k}</label>`,
-      )
-      .join("")}</div>`
+    <div class="selection"></div>
+    <div class="actions maptools">${keys.map((k) => `<label><input type="checkbox" data-layer="${k}" ${this.layers[k] ? "checked" : ""}>${k}</label>`).join("")}</div>`
         : ""
     }
     <div class="map"></div>
-    <div class="legend">${Object.entries(levels)
-      .map(
-        ([s, c]) =>
-          '<span><i style="background:' + c + '"></i>' + s + "</span>",
-      )
-      .join("")}</div>
-    <p class="sub">Colours show route averages and sampled segments only.${live ? " Tap the map to select a point." : ""}</p>
-    <div class="selection"></div></section>`;
+    ${
+      this.preview
+        ? this.tripPanel()
+        : `<div class="legend">${
+            this.nearMode
+              ? "Blue marker · Companion GPS"
+              : Object.entries(levels)
+                  .map(
+                    ([s, c]) =>
+                      '<span><i style="background:' +
+                      c +
+                      '"></i>' +
+                      s +
+                      "</span>",
+                  )
+                  .join("")
+          }</div>
+    <p class="sub">${this.nearMode ? "Distances are measured to the nearest reported road segment." : "Colours show route averages and sampled segments only."}${live ? " Tap the map to select a destination." : ""}</p>`
+    }
+    </section>`;
   }
   selection() {
-    if (this.tab !== 1) return;
+    if (this.tab !== 1 || this.preview) return;
     const el = this.main.querySelector(".selection");
     el.innerHTML = this.selected
-      ? `<div class="row" style="margin-top:12px"><small>${this.selected.map((x) => x.toFixed(5)).join(", ")}</small><div class="actions">${button("route:here", "Route here", "primary")}${button("road:here", "Watch segment")}</div></div>`
+      ? `<div class="row maptools"><small>${esc(this.destName || pointText(this.selected))}</small><div class="actions">${button("check", "Check route", "primary", 2)}${this.nearMode ? "" : button("route:here", "Route here", "", 1) + button("road:here", "Watch segment", "", 8)}${button("cleartrip", "Clear", "plain")}</div></div>`
       : "";
   }
   addBaseMap(map) {
@@ -650,7 +826,7 @@ class TrafficCard extends HTMLElement {
     layer.addTo(map);
   }
   initMap() {
-    let d = this.data;
+    let d = this.nearMode ? this.nearData : this.data;
     const map = (this.map = L.map(this.main.querySelector(".map"), {
       // ResizeObserver handles the card's container, including window resizes.
       trackResize: false,
@@ -661,18 +837,22 @@ class TrafficCard extends HTMLElement {
     L.control.attribution({ prefix: false }).addTo(map);
     if (this.config.tiles) this.addBaseMap(map);
     if (this.view) map.setView(...this.view);
+    else if (this.preview)
+      map.fitBounds(this.preview.line, { padding: [28, 28], maxZoom: 15 });
     else if (this.selected && this.tab === 1) map.setView(this.selected, 14);
     else if (this.focus?.line && this.tab === 1)
       map.fitBounds(this.focus.line, { padding: [24, 24] });
     else
-      map.fitBounds(L.latLng(d.home).toBounds(d.radius * 2000), {
+      map.fitBounds(L.latLng(d.center ?? d.home).toBounds(d.radius * 2000), {
         maxZoom: 15,
       });
     map.on("moveend", () => {
       this.view = [map.getCenter(), map.getZoom()];
     });
-    if (this.tab === 1)
+    if (this.tab === 1 && !this.preview)
       map.on("click", (e) => {
+        if (this.busy) return;
+        this.destName = null;
         this.selected = [e.latlng.lat, e.latlng.lng];
         this.draw();
       });
@@ -683,7 +863,7 @@ class TrafficCard extends HTMLElement {
     this.draw();
   }
   draw() {
-    const d = this.data,
+    const d = this.nearMode ? this.nearData : this.data,
       m = this.map,
       l = this.layers;
     this.group?.remove();
@@ -704,8 +884,33 @@ class TrafficCard extends HTMLElement {
       })
         .bindPopup(text)
         .addTo(group);
+    if (this.preview) {
+      const trip = this.preview;
+      L.polyline(trip.line, { color: "#258aff", weight: 6 }).addTo(group);
+      pin(
+        trip.line[0],
+        "A",
+        "#1462dc",
+        this.origin === "gps" ? "Companion GPS" : "Home",
+      );
+      pin(
+        trip.line.at(-1),
+        "B",
+        "#1164d7",
+        esc(this.destName || "Destination"),
+      );
+      trip.hazards.forEach((h, i) => {
+        const text = esc(h.kind) + " · " + h.start_km + " km from start";
+        L.polyline(h.line, { color: "#d93845", weight: 8 })
+          .bindPopup(text)
+          .addTo(group);
+        pin(h.point, String(i + 1), "#a6173c", text);
+      });
+      return;
+    }
+    if (this.nearMode) pin(d.center, "◎", "#1462dc", "Companion GPS");
     if (l.radius)
-      L.circle(d.home, {
+      L.circle(d.center ?? d.home, {
         radius: d.radius * 1000,
         color: "#258aff",
         weight: 1.7,
@@ -713,7 +918,7 @@ class TrafficCard extends HTMLElement {
         fillOpacity: 0.045,
         interactive: false,
       }).addTo(group);
-    if (l.routes)
+    if (!this.nearMode && l.routes)
       for (const r of d.routes) {
         if (!r.line) {
           if (r.destination)
@@ -747,15 +952,15 @@ class TrafficCard extends HTMLElement {
             );
         pin(r.line.at(-1), "⚑", "#1164d7", esc(r.name));
       }
-    if (l.roads)
+    if (!this.nearMode && l.roads)
       for (const r of d.roads)
         if (r.line)
           L.polyline(r.line, { color: levels[r.level], weight: 8 })
             .bindPopup(esc(r.name) + " · " + r.speed + " km/h")
             .addTo(group);
         else if (r.point) pin(r.point, "?", "#677588", esc(r.name));
-    if (this.config.home) pin(d.home, "⌂", "#1462dc", "Home");
-    if (l.cameras)
+    if (!this.nearMode && this.config.home) pin(d.home, "⌂", "#1462dc", "Home");
+    if (!this.nearMode && l.cameras)
       d.cameras.forEach((c, i) =>
         pin(
           c.point,
@@ -859,7 +1064,7 @@ class TrafficCard extends HTMLElement {
         ${
           split
             ? `<div class="actions">${badge(c.certain_sections + " certain", "red")}${badge(c.probable_sections + " probable", "amber")}${c.other_sections ? badge(c.other_sections + " other", "muted") : ""}</div>
-        <p class="sub">${c.certain_only ? "The sensor counts only certain sections." : "The sensor includes all sections."} A section with both certain and probable reports counts once as certain.</p>`
+        <p class="sub">${this.nearMode ? "Phone radius only." : c.certain_only ? "The sensor counts only certain sections." : "The sensor includes all sections."} A section with both certain and probable reports counts once as certain.</p>`
             : ""
         }
         <small>Repeated IDs ${c.repeated_ids} · Additional reports on matching sections ${c.additional_reports}</small></div>`

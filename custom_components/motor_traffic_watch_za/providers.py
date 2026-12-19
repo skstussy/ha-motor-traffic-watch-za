@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import calendar
 import hashlib
 import json
 import math
@@ -33,7 +34,8 @@ class Unavailable(Exception):
 class Client:
     """One per HA instance. Cache keys include parameters, never credentials."""
 
-    def __init__(self, session, settings, db, save):
+    def __init__(self, session, settings, db, save, *, mobile=False):
+        self.mobile = mobile
         self.session = session
         self.cfg = settings
         self.db = db
@@ -88,6 +90,18 @@ class Client:
                 return item[1]
             self.cache = {k: v for k, v in self.cache.items() if v[0] > now}
             counts = self.counts()
+            if self.mobile and api == "Incidents":
+                # Reserve the remainder of the month's scheduled home checks.
+                current = datetime.fromtimestamp(now, SAST)
+                days = calendar.monthrange(current.year, current.month)[1] - current.day + 1
+                end = current.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(
+                    days=days
+                )
+                reserve = math.ceil(
+                    (end - current).total_seconds() / (60 * self.cfg["incident_interval"])
+                )
+                if counts.get(api, 0) + reserve >= self.cfg["incidents_limit"]:
+                    raise Unavailable("Remaining incident requests reserved for Home")
             retry = self.db.setdefault("retry", {})
             if api in LIMITS and counts.get(api, 0) >= self.cfg[LIMITS[api]]:
                 self.status[api] = "Local cap reached"
@@ -295,13 +309,25 @@ class ITraffic:
 
     async def nearby(self, home, radius, camera=False):
         resource = "getcameras" if camera else "getevents"
-        return await self.client.read(
+        rows = await self.client.read(
             LOCAL,
             ZA + resource,
             {"format": "json"},
             60 * self.client.cfg["incident_interval"],
-            lambda data: local_items(data, home, radius, camera),
+            lambda data: local_items(data, home, radius if camera else math.inf, camera),
         )
+        if camera:
+            return rows
+        # The agency returns one national feed. Filter each centre independently.
+        return await asyncio.to_thread(filter_agency, rows, home, radius)
+
+
+def filter_agency(rows, center, radius):
+    return [
+        dict(row, km=round(km, 1))
+        for row in rows
+        if (km := distance(center, row["point"])) <= radius
+    ]
 
 
 def parse_route(data):
@@ -319,11 +345,16 @@ def parse_route(data):
         if not line:
             raise ValueError
         hazards = []
+        offsets = [0.0]
+        for a, b in zip(line, line[1:]):
+            offsets.append(offsets[-1] + distance(a, b))
         for section in v.get("sections", []):
             if section.get("sectionType") != "TRAFFIC":
                 continue
             start = section["startPointIndex"]
             end = section["endPointIndex"]
+            if not 0 <= start <= end < len(line):
+                raise ValueError
             pos = line[start]
             code = section.get("simpleCategory", "OTHER")
             kind = {
@@ -341,15 +372,20 @@ def parse_route(data):
                     kind=kind,
                     road=f"Route near {pos[0]:.4f}, {pos[1]:.4f}",
                     source="TomTom Routing",
+                    start_km=round(offsets[start], 1),
+                    end_km=round(offsets[end], 1),
                     delay=round(delay / 60, 1) if delay is not None else None,
                 )
             )
         now = datetime.now(SAST)
         return dict(
-            hazards=hazards,
+            hazards=sorted(hazards, key=lambda h: h["start_km"]),
             minutes=round(seconds / 60, 1),
             km=round(length / 1000, 1),
             speed=round(length * 3.6 / seconds),
+            traffic_delay=round(s["trafficDelayInSeconds"] / 60, 1)
+            if s.get("trafficDelayInSeconds") is not None
+            else None,
             normal=round(normal / 60, 1) if normal else None,
             baseline="Historic" if s.get("historicTrafficTravelTimeInSeconds") else "Free flow",
             delay=round(max(0, seconds - normal) / 60, 1) if normal else None,

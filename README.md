@@ -4,7 +4,7 @@
 
 A South African commuting dashboard and background road monitor for Home Assistant. Save a journey, sample a busy interchange, and get a Companion notification when a disruption could affect your drive.
 
-[Free TomTom setup](#set-up-tomtom-for-free) · [i-TRAFFIC key and cameras](#request-an-i-traffic-key-and-camera-permission) · [User manual](docs/guide.md) · [Providers and costs](docs/providers.md) · [Troubleshooting](docs/troubleshooting.md) · [MIT licence](LICENSE)
+[Near Me and route checks](#near-me-and-route-checks) · [Free TomTom setup](#set-up-tomtom-for-free) · [i-TRAFFIC key and cameras](#request-an-i-traffic-key-and-camera-permission) · [User manual](docs/guide.md) · [Providers and costs](docs/providers.md) · [Troubleshooting](docs/troubleshooting.md) · [MIT licence](LICENSE)
 
 ![Illustrative Cape Town overview](docs/overview.png)
 
@@ -18,6 +18,43 @@ The map and route editor work without credentials. For live services supply your
 * See route estimates and sampled road speeds, nearby reports, departures and suggested alternatives. Select N1, N2, N3, N4, N7, N12, N14, N17, R21, R24, R59, M1, M2 or another road by name or map point.
 * Use schedules, quiet hours, persistent duplicate suppression and ten device triggers. Monitoring runs in Home Assistant with the browser closed.
 * Review hourly, weekday and daily travel estimates, incident frequency and manually recorded time lost. Statistics are opt-in.
+
+## Near Me and route checks
+
+**Included in the local v1.1.0 build.** The published v1.0.1 ZIP below predates these features. To try them, back up Home Assistant and extract `ha-motor-traffic-watch-za-v1.1.0.zip` into your Home Assistant configuration directory. Restart Home Assistant and refresh the dashboard. The existing card requires no YAML changes.
+
+### Choose a phone and radius
+
+1. In the [Home Assistant Companion App](https://companion.home-assistant.io/docs/core/location/), allow location sharing with your server and enable precise coordinates. A zone name alone cannot centre the map. For updates with the phone locked, check background location permissions and battery restrictions.
+2. Under **Settings → Devices & services → Mobile App**, confirm your phone has an enabled `device_tracker` with latitude and longitude. Choose a phone whose owner has agreed to share its location.
+3. Open **Settings → Devices & services → Motor Traffic Watch ZA → Configure**. Select TomTom or authorised i-TRAFFIC incident reports. Choose **Near Me · Companion App GPS tracker**, set **Near Me radius** from 1 to 45 km (default 5 km) and save. Leave the tracker empty to keep Near Me off.
+4. Select **Near Me** on the card. The blue marker shows the phone. Check the GPS and traffic timestamps, accuracy, radius and incident list. Distances are straight-line estimates to the closest point on each reported road segment. Select **Home** to return.
+
+Each card starts in Home mode and switches independently. Authorised cards share the same selected phone. Near Me requires read access to both the integration and the tracker. Its results are separate from home sensors, saved routes, cameras, history and alerts.
+
+A missing fix, a tracker update older than 15 minutes or reported uncertainty greater than half the radius or 1 km (whichever is smaller) pauses phone-based results. Refresh the Companion App and choose **Retry**. The card never silently substitutes the home location.
+
+### Check a destination
+
+1. As an administrator, open **Home → Live Traffic** or **Near Me**. Choose **Home** or **Companion GPS** in **From**. GPS appears after a tracker is configured.
+2. Search for a South African address or place and choose a result. You can also tap the map or enter `latitude, longitude` to skip the search request. Text search uses TomTom Search. Route checks need TomTom Routing even when the radius uses i-TRAFFIC.
+3. Select **Check route**. Review distance, travel time, arrival and delay. The map marks the start and destination with A and B. Numbered markers and red segments match **On this route**. Select an issue to zoom to it.
+4. **Recheck** requests the route again, using the latest available phone fix when applicable. Identical requests can reuse the route cache for the configured routes interval. **Close route** returns to the map. Checking a route does not save a commute or create notifications.
+
+The preview uses [TomTom traffic sections](https://docs.tomtom.com/routing-api/documentation/tomtom-maps/v1/calculate-route) on the primary route, including portions beyond the monitoring radius. It excludes parallel roads, alternatives and closures the calculated route avoids. Issues can include congestion, roadworks, closures or other hazards. Distances from the start follow the route geometry. An empty list means TomTom supplied no traffic sections. Check the timestamp before relying on a snapshot.
+
+### Optional proximity notifications
+
+Under **Configure**, enter the intended phone's action in **Near Me action**, for example `notify.mobile_app_my_phone`. Enable **Near Me proximity notifications** and save. Home and route notifications keep their own switch and destination. Both modes use the configured SAST quiet hours. Set the same start and end time to disable quiet hours.
+
+Home Assistant checks the phone every minute outside quiet hours when proximity notifications are on, even with the card closed or showing Home. The first check can include existing reports. Each check sends at most one message with the closest new report and the number of others. Alerts cover all incident types and confidence levels. The certain-only switch applies to closure counts. An ongoing report stays suppressed until absent for an hour. Suppression is held in memory and resets on reload. Turn off proximity notifications to stop background phone checks. Also clear the tracker to disable Near Me.
+
+### Privacy, coverage and request limits
+
+- With alerts off, Near Me normally checks every 30 seconds while the view is open. Selecting a destination or viewing a route pauses automatic updates to that view. Phone position updates can lag behind movement.
+- When the full phone radius lies inside home coverage, Near Me reuses the available home feed. Otherwise TomTom receives a search area around the phone, with up to 5 km of extra coverage for movement. Only reports inside the selected radius are shown. New areas are normally requested at most once every five minutes. Travelling beyond coverage can temporarily pause results. Cached reports follow the incident interval. i-TRAFFIC uses one agency feed filtered separately for each location.
+- Both modes share provider limits. Near Me reserves estimated remaining scheduled home incident calls for the month before making an extra TomTom request. Provider outages, backoff and account limits can still affect both modes.
+- Phone coordinates are processed in memory and excluded from this integration's stored history. Home Assistant may keep its own tracker history. Using **Companion GPS** for a search or route sends that starting location to TomTom. Public map tiles reveal the viewed area to OpenStreetMap. Disable public tiles in the card editor to avoid those requests.
 
 ## Install
 

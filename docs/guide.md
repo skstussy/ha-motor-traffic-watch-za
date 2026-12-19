@@ -2,6 +2,8 @@
 
 ## First setup
 
+For the phone-centred map, proximity notifications and one-off destination checks, see [Near Me and route checks](../README.md#near-me-and-route-checks).
+
 Follow the [installation steps](../README.md#install). One integration entry is shared across dashboards. Use **Configure** on its integration page to change credentials, polling, retention and notifications. Blank password fields keep current keys. Use the forget switches to remove keys and change the associated providers first.
 
 For an initial check without a key, choose **none** for incidents. Look for the map around your home. Add a TomTom key for estimates, road samples and address search. Choose **tomtom** for incident details or **itraffic** for agency reports if authorised. **None** turns off area reports. Active TomTom routes can still include journey-specific traffic sections. [Review fees and coverage](providers.md).

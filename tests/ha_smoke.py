@@ -3,6 +3,7 @@
 import asyncio
 import shutil
 import tempfile
+from copy import deepcopy
 from pathlib import Path
 
 from homeassistant import bootstrap, core, loader
@@ -196,6 +197,90 @@ async def run(path):
         await c.async_refresh()
         await hass.async_block_till_done()
         assert hass.states.get(sensor).state == "0"
+        from homeassistant.helpers import entity_registry as er
+
+        from custom_components.motor_traffic_watch_za.config_flow import schema, validate
+
+        phone = (
+            er.async_get(hass)
+            .async_get_or_create(
+                "device_tracker", "mobile_app", "test-phone", suggested_object_id="test_phone"
+            )
+            .entity_id
+        )
+        inputs = schema({}, True)(
+            {
+                "incidents": "tomtom",
+                "tomtom": "synthetic",
+                "near_tracker": phone,
+                "near_radius": 3,
+                "near_notify": "notify.mobile_app_test",
+                "near_alerts": True,
+            }
+        )
+        assert validate(hass, inputs, {})[1] is None
+        assert validate(hass, dict(inputs, near_notify=""), {})[1] == "near_settings"
+        assert (
+            validate(hass, dict(inputs, near_tracker="device_tracker.nonexistent"), {})[1]
+            == "near_settings"
+        )
+        hass.states.async_set(
+            phone,
+            "not_home",
+            {"latitude": -33.93, "longitude": 18.42, "gps_accuracy": 12, "source_type": "gps"},
+        )
+        c.cfg.update(
+            near_tracker=phone,
+            near_radius=3,
+            near_alerts=True,
+            near_notify="notify.mobile_app_test",
+            alerts=False,
+        )
+        c.tom.nearby.return_value = [closure, reverse]
+        await c.async_refresh()
+        home_state = hass.states.get(sensor).state
+        home_payload = deepcopy(c.data)
+        near_msg = command._ws_schema({"id": 6, "type": DOMAIN + "/card", "action": "near"})
+        conn.user.is_admin = True
+        await command.__wrapped__(hass, conn, near_msg)
+        near = conn.send_result.call_args.args[1]
+        assert near["center"] == line[1] and near["radius"] == 3
+        assert near["events"][0]["km"] == 0
+        assert near["closures"]["sections"] == 1
+        assert c.data == home_payload and "center" not in c.data
+        n = len(sent)
+        await c.near.notify()
+        await c.near.notify()
+        assert len(sent) == n + 1 and "your phone" in sent[-1]
+        check = command._ws_schema(
+            {
+                "id": 7,
+                "type": DOMAIN + "/card",
+                "action": "check_route",
+                "item": {"origin": "gps", "destination": [-33.96, 18.55]},
+            }
+        )
+        await command.__wrapped__(hass, conn, check)
+        preview = conn.send_result.call_args.args[1]
+        assert "alternatives" not in preview and len(preview["hazards"]) == 1
+        assert preview["hazards"][0]["source"] == "TomTom Routing"
+        c.tom.route.assert_awaited_with(line[1], [-33.96, 18.55])
+        hass.states.async_set(phone, "unavailable")
+        conn.send_error.reset_mock()
+        await command.__wrapped__(hass, conn, check)
+        conn.send_error.assert_called_once()
+        assert conn.send_error.call_args.args[1] == "unavailable"
+        check["item"]["origin"] = "home"
+        await command.__wrapped__(hass, conn, check)
+        c.tom.route.assert_awaited_with(c.home, [-33.96, 18.55])
+        assert c.data == home_payload and hass.states.get(sensor).state == home_state
+        conn.user.is_admin = False
+        conn.user.permissions.check_entity.side_effect = lambda key, _: key != phone
+        conn.send_error.reset_mock()
+        await command.__wrapped__(hass, conn, near_msg)
+        conn.send_error.assert_called_once()
+        assert conn.send_error.call_args.args[1] == "unauthorized"
+        assert phone not in str(c.data)
         options = hass.config_entries.options
         form = await options.async_init(entry.entry_id)
         result = await options.async_configure(
@@ -208,7 +293,9 @@ async def run(path):
         assert entry.runtime_data.cfg["certain_closures_only"] is True
         assert await hass.config_entries.async_unload(entry.entry_id)
         assert DOMAIN not in hass.data
-        print("HA config flow, entities, closure counts, route lifecycle and unload passed")
+        print(
+            "HA config, GPS permissions, proximity alerts, Home isolation, route checks and unload passed"
+        )
     finally:
         await hass.async_stop(force=True)
 

@@ -2,11 +2,15 @@
 
 DOMAIN = "motor_traffic_watch_za"
 NAME = "Motor Traffic Watch ZA"
-VERSION = "1.0.1"
+VERSION = "1.1.0"
 DEFAULTS = dict(
     incidents="tomtom",
     certain_closures_only=False,
     radius=20,
+    near_tracker="",
+    near_radius=5,
+    near_alerts=False,
+    near_notify="",
     interval=10,
     incident_interval=20,
     cameras=False,

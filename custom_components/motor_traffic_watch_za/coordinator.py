@@ -23,6 +23,7 @@ from .model import (
     validate_item,
     window,
 )
+from .near_me import NearMe
 from .providers import Client, ITraffic, TomTom, Unavailable
 
 _LOGGER = logging.getLogger(__name__)
@@ -60,6 +61,7 @@ class TrafficCoordinator(DataUpdateCoordinator):
         self.client = Client(async_get_clientsession(hass), self.cfg, db, self.save)
         self.tom = TomTom(self.client)
         self.local = ITraffic(self.client)
+        self.near = NearMe(self)
         self.cameras = []
         self.guard = asyncio.Lock()
         self.notification_error = None

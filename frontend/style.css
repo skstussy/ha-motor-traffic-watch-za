@@ -355,6 +355,55 @@ section > .row:first-child {
   vertical-align: middle;
   margin-right: 4px;
 }
+.modes {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+}
+.modes button {
+  background: transparent;
+  border: 0;
+  padding: 7px 12px;
+  font-size: 13px;
+}
+.modes [aria-pressed="true"] {
+  color: white;
+  background: #1061d7;
+}
+.journey {
+  margin-top: 14px;
+}
+.journey .item {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+#search label {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+#search select {
+  width: auto;
+}
+#search input {
+  flex: 1 1 180px;
+  min-width: 115px;
+}
+@container (max-width:680px) {
+  header {
+    flex-wrap: wrap;
+  }
+  header .modes {
+    order: 3;
+    width: 100%;
+  }
+  header .modes button {
+    flex: 1;
+  }
+}
 .maptools {
   margin-bottom: 10px;
 }

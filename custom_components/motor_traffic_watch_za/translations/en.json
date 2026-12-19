@@ -5,6 +5,9 @@
         "title": "Motor Traffic Watch ZA",
         "description": "All times use SAST. Keys are checked on the first request. See Settings in the card for status. Blank key fields keep saved keys during configuration.",
         "data_description": {
+          "near_tracker": "Optional. Choose your phone with exact location enabled. Near Me can share the surrounding area with TomTom and public map providers. Clear to disable.",
+          "near_alerts": "Check proximity in the background, even with the dashboard closed. Uses the quiet hours below and the separate Near Me action.",
+          "near_notify": "Use your own Companion App notification action. Home notifications have a separate destination.",
           "certain_closures_only": "Only count road sections TomTom marks as certain. Probable closures stay visible on the card. Alerts and i-TRAFFIC counts are unchanged."
         },
         "data": {
@@ -15,11 +18,15 @@
           "authorized": "I have permission to use the i-TRAFFIC API",
           "cameras": "Discover cameras • I have explicit image display rights",
           "radius": "Home radius (1–45 km)",
+          "near_tracker": "Near Me · Companion App GPS tracker",
+          "near_radius": "Near Me radius (1–45 km)",
+          "near_alerts": "Near Me proximity notifications",
+          "near_notify": "Near Me action, e.g. notify.mobile_app_phone",
           "interval": "Routes and flow (minutes)",
           "incident_interval": "Reports and camera discovery (minutes)",
           "history": "Keep 28-day statistics • I have retention rights",
           "notify": "Companion action, e.g. notify.mobile_app_phone",
-          "alerts": "Send Companion notifications",
+          "alerts": "Send Home and route notifications",
           "quiet_start": "Quiet hours from (HH:MM)",
           "quiet_end": "Quiet hours to (HH:MM)",
           "morning": "Morning summary (HH:MM)",
@@ -35,6 +42,7 @@
       "missing": "Add the selected provider’s key or choose none for map only.",
       "permission": "Confirm i-TRAFFIC authorisation and enter the developer key.",
       "invalid": "Use 24-hour HH:MM times and a notify.mobile_app_… action.",
+      "near_settings": "Select a Companion App device tracker and an incident provider for Near Me. Proximity notifications also need a notify.mobile_app_ action.",
       "location": "Set Home Assistant’s location to South Africa first."
     },
     "abort": {
@@ -47,6 +55,9 @@
         "title": "Motor Traffic Watch ZA",
         "description": "All times use SAST. Keys are checked on the first request. See Settings in the card for status. Blank key fields keep saved keys during configuration.",
         "data_description": {
+          "near_tracker": "Optional. Choose your phone with exact location enabled. Near Me can share the surrounding area with TomTom and public map providers. Clear to disable.",
+          "near_alerts": "Check proximity in the background, even with the dashboard closed. Uses the quiet hours below and the separate Near Me action.",
+          "near_notify": "Use your own Companion App notification action. Home notifications have a separate destination.",
           "certain_closures_only": "Only count road sections TomTom marks as certain. Probable closures stay visible on the card. Alerts and i-TRAFFIC counts are unchanged."
         },
         "data": {
@@ -57,11 +68,15 @@
           "authorized": "I have permission to use the i-TRAFFIC API",
           "cameras": "Discover cameras • I have explicit image display rights",
           "radius": "Home radius (1–45 km)",
+          "near_tracker": "Near Me · Companion App GPS tracker",
+          "near_radius": "Near Me radius (1–45 km)",
+          "near_alerts": "Near Me proximity notifications",
+          "near_notify": "Near Me action, e.g. notify.mobile_app_phone",
           "interval": "Routes and flow (minutes)",
           "incident_interval": "Reports and camera discovery (minutes)",
           "history": "Keep 28-day statistics • I have retention rights",
           "notify": "Companion action, e.g. notify.mobile_app_phone",
-          "alerts": "Send Companion notifications",
+          "alerts": "Send Home and route notifications",
           "quiet_start": "Quiet hours from (HH:MM)",
           "quiet_end": "Quiet hours to (HH:MM)",
           "morning": "Morning summary (HH:MM)",
@@ -79,6 +94,7 @@
       "missing": "Add the selected provider’s key or choose none for map only.",
       "permission": "Confirm i-TRAFFIC authorisation and enter the developer key.",
       "invalid": "Use 24-hour HH:MM times and a notify.mobile_app_… action.",
+      "near_settings": "Select a Companion App device tracker and an incident provider for Near Me. Proximity notifications also need a notify.mobile_app_ action.",
       "location": "Set Home Assistant’s location to South Africa first."
     }
   },

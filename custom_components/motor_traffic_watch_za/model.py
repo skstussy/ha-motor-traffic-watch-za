@@ -62,6 +62,10 @@ def distance(a, b):
 
 
 def nearest(origin, line):
+    return closest(origin, line)[0]
+
+
+def closest(origin, line):
     """Closest point on each segment using a local equirectangular projection."""
     scale = math.cos(math.radians(origin[0]))
 
@@ -69,14 +73,19 @@ def nearest(origin, line):
         return ((p[0] - origin[0]) * 111.195, (p[1] - origin[1]) * 111.195 * scale)
 
     best = distance(origin, line[0])
+    position = previous = line[0]
     x, y = project(line[0])
     for p in line[1:]:
         a, b = project(p)
         dx, dy = a - x, b - y
         t = min(1, max(0, -(dx * x + dy * y) / (dx * dx + dy * dy or 1)))
-        best = min(best, math.hypot(x + dx * t, y + dy * t))
+        km = math.hypot(x + dx * t, y + dy * t)
+        if km < best:
+            best = km
+            position = [a0 + t * (b0 - a0) for a0, b0 in zip(previous, p)]
+        previous = p
         x, y = a, b
-    return best
+    return best, position
 
 
 def road_match(name, event):

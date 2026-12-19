@@ -127,6 +127,7 @@ def test_route_response():
     s = dict(
         lengthInMeters=18000,
         travelTimeInSeconds=1800,
+        trafficDelayInSeconds=900,
         historicTrafficTravelTimeInSeconds=1200,
         noTrafficTravelTimeInSeconds=900,
     )
@@ -147,6 +148,9 @@ def test_route_response():
     trip = p.parse_route({"routes": [v, v]})
     assert trip["delay"] == 10 and trip["normal"] == 20 and trip["level"] == "Severe"
     assert trip["hazards"][0]["kind"] == "Road closure"
+    assert trip["traffic_delay"] == 15
+    assert trip["hazards"][0]["start_km"] == 0
+    assert trip["hazards"][0]["end_km"] > 0
     assert len(trip["alternatives"]) == 1
     del s["historicTrafficTravelTimeInSeconds"], s["noTrafficTravelTimeInSeconds"]
     assert p.parse_route({"routes": [v]})["level"] == "Unknown"

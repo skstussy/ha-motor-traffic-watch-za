@@ -173,7 +173,8 @@ try {
         roads: { N1: 4, N2: 3 },
       },
       history: true,
-      version: "1.0.0",
+      version: "1.1.0",
+      near_enabled: true,
       usage: ["Routing", "Incidents", "Flow", "Search"].map((name, i) => ({
         name,
         used: 40 + i,
@@ -187,6 +188,44 @@ try {
     c.hass = {
       callWS: async (msg) => {
         window.last = msg;
+        if (msg.action === "near") {
+          if (window.noGps) throw Error("GPS is older than 15 minutes");
+          return {
+            center: [-33.943, 18.505],
+            radius: 5,
+            updated: now,
+            accuracy: 22,
+            checked: now,
+            last: now,
+            provider: "tomtom",
+            notifications: true,
+            covered: true,
+            events: [{ ...data.events[0], point: [-33.922, 18.507], km: 2.3 }],
+            closures: {
+              sections: 0,
+              probable_sections: 0,
+              certain_sections: 0,
+              repeated_ids: 0,
+              additional_reports: 0,
+              reports: 0,
+            },
+          };
+        }
+        if (msg.action === "search")
+          return [{ name: "Airport test destination", point: [-33.96, 18.55] }];
+        if (msg.action === "check_route")
+          return {
+            ...routes[0],
+            hazards: [
+              {
+                kind: "Congestion",
+                line: routes[0].line.slice(1, 4),
+                point: routes[0].line[1],
+                delay: 7,
+                start_km: 3.4,
+              },
+            ],
+          };
         if (msg.action === "route")
           data.routes.push({
             ...msg.item,
@@ -344,6 +383,52 @@ try {
   assert.equal(await metricCount("probable"), "1");
   await click("tab:3");
   assert.equal(await category.inputValue(), "All");
+  await click("mode:near");
+  await page.getByText("Proximity alerts on").waitFor();
+  assert.equal(await page.locator("details").count(), 1);
+  assert.equal(await page.locator("[name=origin]").inputValue(), "gps");
+  const checkLayout = async () => {
+    assert.equal(
+      await page.evaluate(
+        () => card.main.scrollWidth <= card.main.clientWidth + 2,
+      ),
+      true,
+      "nearby mobile layout",
+    );
+  };
+  await checkLayout();
+  assert.equal(await page.locator(".pin").count(), 2);
+  const lookup = async (origin) => {
+    await page.locator("[name=origin]").selectOption(origin);
+    await page.locator("[name=query]").fill("Airport");
+    await page.locator("#search button").click();
+    await click("found:0");
+    await click("check");
+    await page.getByText("On this route · 1").waitFor();
+    assert.equal(await page.evaluate(() => window.last.item.origin), origin);
+    assert.equal(await page.locator("details").count(), 0);
+    assert.equal(await page.locator(".pin").count(), 3);
+    await page
+      .getByText(/3.4 km from start/)
+      .first()
+      .waitFor();
+    await checkLayout();
+    await click("hazard:0");
+    await click("cleartrip");
+  };
+  await lookup("gps");
+  await click("mode:home");
+  await page.locator('[data-do="tab:3:probable"]').waitFor();
+  await click("tab:1");
+  await lookup("home");
+  await page.evaluate(() => {
+    window.noGps = true;
+  });
+  await click("mode:near");
+  await page.getByText(/GPS is older/).waitFor();
+  assert.equal(await page.locator(".map").count(), 0);
+  await click("mode:home");
+  await page.locator('[data-do="tab:3:probable"]').waitFor();
   // Exercise actual browser headers with HA's normal no-referrer policy.
   // Simulate OSM locally, including its image-format block response.
   const tileRequests = [];
@@ -392,7 +477,7 @@ try {
   await page.getByText(/Traffic unavailable/).waitFor();
   assert.deepEqual(errors, []);
   console.log(
-    "Card passed · closure counts and filters, tabs, forms, map, tile referrer and 403 fallback, mobile overflow, offline",
+    "Card passed · GPS, proximity, route checks, closure counts and filters, tabs, forms, map, tile referrer and 403 fallback, mobile overflow, offline",
   );
 } finally {
   await browser.close();
