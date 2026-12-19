@@ -146,18 +146,45 @@ def test_unanswered_request_stays_stale_and_reload_respects_cooldown():
         view._request_location = AsyncMock()
         with (
             patch.object(near_me, "GPS_WAIT", 0.01),
-            pytest.raises(Unavailable, match="not reported"),
+            pytest.raises(near_me.GPSPending, match="Waiting for GPS") as pending,
         ):
             await view.view_fix("admin")
         view._request_location.assert_awaited_once()
         reloaded = NearMe(view.c)
         reloaded.phone_device = view.phone_device
         reloaded._request_location = AsyncMock()
-        with pytest.raises(Unavailable, match="limited"):
+        with pytest.raises(near_me.GPSPending, match="limited") as after_reload:
             await reloaded.view_fix("admin")
+        assert str(pending.value) == str(after_reload.value)
         reloaded._request_location.assert_not_awaited()
         state.last_updated = datetime.now(SAST)
         assert (await reloaded.view_fix("admin"))[0] == HOME
+
+    asyncio.run(run())
+
+
+def test_delayed_silent_fix_recovers_without_a_second_request():
+    async def run():
+        view, state = phone_view()
+        view.set_refresh("admin", True)
+        view._request_location = AsyncMock()
+        with (
+            patch.object(near_me, "datetime", wraps=datetime) as clock,
+            patch.object(near_me, "GPS_WAIT", 0.01),
+        ):
+            sent = NOW
+            state.last_updated = sent - timedelta(seconds=916)
+            clock.now.return_value = sent
+            for seconds in (0, 15, 120, 280):
+                clock.now.return_value = sent + timedelta(seconds=seconds)
+                with pytest.raises(near_me.GPSPending, match="10:00:00 SAST"):
+                    await view.view_fix("admin")
+            # The stationary phone's attributes and last_updated need not change.
+            state.last_reported = sent + timedelta(seconds=282)
+            clock.now.return_value = sent + timedelta(seconds=285)
+            assert await view.view_fix("admin") == (HOME, state.last_reported.timestamp(), 5)
+            view._request_location.assert_awaited_once_with("phone-id")
+            view.c.hass.services.async_call.assert_not_called()
 
     asyncio.run(run())
 

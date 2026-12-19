@@ -22,6 +22,18 @@ class StaleGPS(Unavailable):
     """A valid phone report has expired."""
 
 
+class GPSPending(Unavailable):
+    """The request is rate limited while we wait for a fresh tracker report."""
+
+    def __init__(self, requested_at):
+        requested = datetime.fromtimestamp(requested_at, SAST)
+        super().__init__(
+            f"Waiting for GPS. Last silent request at {requested:%H:%M:%S} SAST. "
+            "Background delivery can take several minutes. "
+            "Silent requests are limited to one every 15 minutes."
+        )
+
+
 def gps_fix(state, now, radius):
     if not state or state.state in ("unknown", "unavailable"):
         raise Unavailable("Companion GPS unavailable. Check the selected phone.")
@@ -128,10 +140,7 @@ class NearMe:
             now = datetime.now(SAST).timestamp()
             last = self.c.db.get("gps_requested_at", 0)
             if 0 <= now - last < GPS_COOLDOWN:
-                raise Unavailable(
-                    "Waiting for fresh GPS. Near Me will check again automatically. "
-                    "Silent requests are limited to one every 15 minutes."
-                )
+                raise GPSPending(last)
             self.c.db["gps_requested_at"] = now
             self.c.save()
             try:
@@ -143,9 +152,7 @@ class NearMe:
                         except StaleGPS:
                             await asyncio.sleep(0.5)
             except TimeoutError:
-                raise Unavailable(
-                    "The phone has not reported fresh GPS yet. Near Me will check again automatically."
-                ) from None
+                raise GPSPending(now) from None
             except (HomeAssistantError, KeyError, ValueError):
                 raise Unavailable(
                     "Silent GPS request failed. Check the phone's Mobile App registration."

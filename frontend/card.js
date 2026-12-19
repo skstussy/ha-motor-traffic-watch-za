@@ -140,6 +140,10 @@ class TrafficCard extends HTMLElement {
     this.filter = "All";
     this.origin = "home";
     this.nearMode = false;
+    this.gpsPending = false;
+    this.resumeNear = () => {
+      if (!document.hidden && this.nearMode) this.read();
+    };
     this.revision = 0;
     this.shadowRoot.innerHTML =
       "<style>" +
@@ -192,9 +196,10 @@ class TrafficCard extends HTMLElement {
     if (this._h) this.start();
   }
   disconnectedCallback() {
+    this.started = false;
+    document.removeEventListener("visibilitychange", this.resumeNear);
     this.resetMode(false);
     clearInterval(this.timer);
-    this.started = false;
     this.cleanup();
   }
   cleanup() {
@@ -205,10 +210,25 @@ class TrafficCard extends HTMLElement {
   start() {
     if (this.started) return;
     this.started = true;
+    document.addEventListener("visibilitychange", this.resumeNear);
     this.read();
-    this.timer = setInterval(() => {
-      if (!document.hidden) this.read();
-    }, 30000);
+    this.scheduleReads();
+  }
+  scheduleReads() {
+    clearInterval(this.timer);
+    if (!this.started) return;
+    // Only recheck HA while pending. The backend enforces the phone cooldown.
+    this.timer = setInterval(
+      () => {
+        if (!document.hidden) this.read();
+      },
+      this.gpsPending ? 5000 : 30000,
+    );
+  }
+  setPending(pending) {
+    if (this.gpsPending === pending) return;
+    this.gpsPending = pending;
+    this.scheduleReads();
   }
   call(action, item = {}) {
     return this._h.callWS({ type: domain + "/card", action, item });
@@ -260,6 +280,7 @@ class TrafficCard extends HTMLElement {
   }
   resetMode(near) {
     this.revision++;
+    this.setPending(false);
     this.nearMode = near;
     this.nearData =
       this.nearError =
@@ -275,8 +296,14 @@ class TrafficCard extends HTMLElement {
     this.origin = near ? "gps" : "home";
   }
   async readNear() {
-    if (!this.nearMode || !this.data?.near_enabled) return;
+    if (
+      !this.nearMode ||
+      !this.data?.near_enabled ||
+      this.nearRead === this.revision
+    )
+      return;
     const token = ++this.revision;
+    this.nearRead = token;
     try {
       const next = await this.call("near", { near_view: !document.hidden });
       if (
@@ -289,6 +316,7 @@ class TrafficCard extends HTMLElement {
       )
         return;
       const old = this.nearData;
+      this.setPending(false);
       if (
         old?.updated === next.updated &&
         old?.last === next.last &&
@@ -302,8 +330,13 @@ class TrafficCard extends HTMLElement {
       this.nearError = null;
     } catch (e) {
       if (token !== this.revision) return;
+      const pending = e.code === "gps_pending";
+      if (pending && this.gpsPending && this.nearError === e.message) return;
+      this.setPending(pending);
       this.nearData = null;
       this.nearError = e.message || "Near Me unavailable";
+    } finally {
+      if (this.nearRead === token) this.nearRead = null;
     }
     this.render();
   }
@@ -328,7 +361,7 @@ class TrafficCard extends HTMLElement {
       ${typeof refresh === "boolean" ? `<div class="row"><button type="button" data-do="gps-refresh" aria-pressed="${refresh}">Silent GPS refresh · ${refresh ? "On" : "Off"}</button><small class="grow">Ask the selected phone for a fresh location when GPS expires in Near Me. No traffic alerts.</small></div>` : ""}
       ${
         !d
-          ? `<div class="message">${esc(message)}</div><div class="actions">${this.nearError ? button("retry", "Retry") : ""}<a href="/config/integrations/integration/motor_traffic_watch_za">Integration options</a></div>`
+          ? `<div class="message" role="status">${esc(message)}${this.gpsPending ? "<br>Near Me checks Home Assistant every 5 seconds while visible. The map will return automatically." : ""}</div><div class="actions">${this.nearError && !this.gpsPending ? button("retry", "Retry") : ""}<a href="/config/integrations/integration/motor_traffic_watch_za">Integration options</a></div>`
           : `<div class="stack">
         <div class="row"><strong>${d.events.length} nearby report${d.events.length === 1 ? "" : "s"}</strong>${badge(d.notifications ? "Proximity alerts on" : "Proximity alerts off", d.notifications ? "mint" : "muted")}</div>
         <small>GPS · ${time(d.updated)} SAST${d.accuracy ? " · ±" + Math.round(d.accuracy) + " m" : ""} · Traffic · ${time(d.last)} SAST</small>
@@ -379,6 +412,7 @@ class TrafficCard extends HTMLElement {
           });
           if (token !== this.revision || !this.isConnected) return;
           d.gps_refresh = settings.gps_refresh;
+          this.setPending(false);
           this.nearError = null;
           this.render();
         } finally {

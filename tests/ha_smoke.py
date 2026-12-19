@@ -318,6 +318,19 @@ async def run(path):
             assert conn.send_result.call_args.args[1]["accuracy"] == 12
             assert not conn.send_result.call_args.args[1]["notifications"]
             assert len(sent) == n + 1
+            hass.states.async_set(
+                phone, "not_home", attrs, force_update=True, timestamp=time.time() - 1000
+            )
+            conn.send_error.reset_mock()
+            await command.__wrapped__(hass, conn, near_msg)
+            conn.send_error.assert_called_once()
+            assert conn.send_error.call_args.args[1] == "gps_pending"
+            hass.states.async_set(phone, "not_home", attrs)
+            conn.send_result.reset_mock()
+            await command.__wrapped__(hass, conn, near_msg)
+            assert conn.send_result.call_args.args[1]["accuracy"] == 12
+            platform.async_call_action_from_config.assert_awaited_once()
+            assert len(sent) == n + 1
         check = command._ws_schema(
             {
                 "id": 7,

@@ -41,7 +41,24 @@ A missing fix, a tracker update older than 15 minutes or reported uncertainty gr
 3. Keep the Companion App running in the background with location and push permissions. On iPhone, check **Settings → Privacy & Security → Location Services → Home Assistant → Always** and **Precise Location**. In the Companion App server settings, use **Privacy → Location Sent → Exact**.
 4. Check the **GPS** timestamp on Near Me. This is the latest tracker report, even if the phone stayed still and the coordinates are unchanged. When a fix expires, the visible view requests a new one from the selected phone. GPS searches and route checks in Near Me also request a fresh fix if needed. Home mode, hidden dashboards and scheduled proximity checks never initiate silent requests.
 
-The [Companion App location command](https://companion.home-assistant.io/docs/notifications/notification-commands/#request-location-updates) uses a silent push without an alert or sound. The integration waits up to 12 seconds and limits attempts to one per 15 minutes across cards, including after restart. iOS can delay or skip a request, especially after a force quit. If no fresh fix arrives, the open Near Me view keeps checking the tracker. For an immediate fallback, refresh the Companion App and choose **Retry**, then repeat any interrupted search or route check.
+The [Companion App location command](https://companion.home-assistant.io/docs/notifications/notification-commands/#request-location-updates) uses a silent push without an alert or sound. The integration limits attempts to one per 15 minutes across cards, including after restart. [Apple may delay or skip background notifications](https://developer.apple.com/documentation/usernotifications/pushing-background-updates-to-your-app).
+
+In v1.1.2, if the phone takes longer than 12 seconds, **Waiting for GPS** shows the request time in SAST. While waiting, the visible Near Me card checks the tracker in Home Assistant every five seconds. Those checks do not send extra pushes during the cooldown. Expired coordinates stay hidden. A fresh report brings the map back automatically, even several minutes later. Returning to a hidden Near Me tab also triggers a check. Repeat any interrupted destination search or route check once the fix arrives.
+
+#### If the iPhone GPS timestamp stays old
+
+Leave proximity notifications off. Keep the Companion App in the background and open **Near Me** on another device. Once the tracker report is over 15 minutes old and the cooldown has passed, note the request time. A Home Assistant restart can restore old coordinates with a new timestamp, so check for a report **after** the request.
+
+In the iPhone app, open **Settings → Companion App → Debugging → Export log files**. Check the main app log around that time. Keep the archive private because it may contain locations, network details and credentials.
+
+| What you see | What to check |
+| --- | --- |
+| No matching `request_location_update` | Check the selected Mobile App tracker, the silent refresh switch and the app's Push ID. iOS can delay delivery. |
+| `request_location_update` appears minutes later, then `update_location` returns HTTP 200 and the app records `Location updated via push notification` | The delayed upload succeeded. Compare the tracker timestamp with the upload time. There is no need to reset the Push ID. |
+| The app ignores the location request | Check **Settings → Companion App → Location → Update sources → Push notification request**. |
+| The app receives the request, then `update_location` fails with `NSURLErrorDomain -1004` | The push reached the phone. Check whether the phone can connect back to Home Assistant. Resetting the Push ID won't repair a refused connection. |
+
+Open the configured Home Assistant HTTPS address in Safari on the affected Wi-Fi, then on mobile data if remote access is configured. If only Wi-Fi fails, check that the phone uses the intended network and that its DNS resolves the hostname to a reachable server. For a public hostname at home, see [Home Assistant's guide to split DNS and NAT loopback](https://companion.home-assistant.io/docs/troubleshooting/networking/). Keep certificate verification enabled. Repeat the background test after correcting connectivity.
 
 ### Check a destination
 
@@ -69,7 +86,7 @@ Home Assistant checks the phone every minute outside quiet hours when proximity 
 
 Use Home Assistant Core 2026.4 or later with the frontend enabled. The local smoke test targets Core 2026.12.2. Back up your configuration before upgrading.
 
-1. Extract [ha-motor-traffic-watch-za-v1.1.1.zip](https://github.com/skstussy/ha-motor-traffic-watch-za/releases/download/v1.1.1/ha-motor-traffic-watch-za-v1.1.1.zip) into your Home Assistant configuration directory. You should have `/config/custom_components/motor_traffic_watch_za/manifest.json`. Restart Home Assistant.
+1. Extract [ha-motor-traffic-watch-za-v1.1.2.zip](https://github.com/skstussy/ha-motor-traffic-watch-za/releases/download/v1.1.2/ha-motor-traffic-watch-za-v1.1.2.zip) into your Home Assistant configuration directory. You should have `/config/custom_components/motor_traffic_watch_za/manifest.json`. Restart Home Assistant.
 2. Follow [Set up TomTom for free](#set-up-tomtom-for-free) to configure the integration and add the card.
 
 ### HACS custom repository
@@ -165,7 +182,7 @@ The sensor attributes include `counted_sections`, `sections` (all), `certain_sec
 >
 > How can I apply for an i-TRAFFIC developer key for GetCameras? I would also like written permission to retrieve and display camera snapshots for [roads and region] on a private Home Assistant dashboard for [intended viewers].
 >
-> I use Motor Traffic Watch ZA v1.1.1. My server would check the camera directory every 20 minutes, even when the dashboard is closed, and filter the results locally. It would fetch still images on request and refresh favourites and previously viewed images while the Cameras tab is open. The integration caches images in memory for three minutes. I do not intend to record video or republish images publicly.
+> I use Motor Traffic Watch ZA v1.1.2. My server would check the camera directory every 20 minutes, even when the dashboard is closed, and filter the results locally. It would fetch still images on request and refresh favourites and previously viewed images while the Cameras tab is open. The integration caches images in memory for three minutes. I do not intend to record video or republish images publicly.
 >
 > Could you confirm which cameras, viewers and uses are permitted, and any fees, attribution, refresh, caching or expiry conditions? Please send the application steps or forward this enquiry to the team responsible for API access and camera licensing. Thank you.
 

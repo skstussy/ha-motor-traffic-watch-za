@@ -194,6 +194,16 @@ try {
           return { gps_refresh: data.gps_refresh };
         }
         if (msg.action === "near") {
+          if (window.gpsDelay && data.gps_refresh) {
+            throw Object.assign(
+              new Error(
+                "Waiting for GPS. Last silent request at 10:00:00 SAST.",
+              ),
+              {
+                code: "gps_pending",
+              },
+            );
+          }
           if (data.gps_refresh && msg.item.near_view) window.noGps = false;
           if (window.noGps) throw Error("GPS is older than 15 minutes");
           return {
@@ -438,9 +448,22 @@ try {
   await click("mode:near");
   await page.getByText(/GPS is older/).waitFor();
   assert.equal(await page.locator(".map").count(), 0);
+  await page.evaluate(() => {
+    window.gpsDelay = true;
+  });
   await click("gps-refresh");
   await page.getByText("Silent GPS refresh · On").waitFor();
-  await page.getByText(/GPS · .*±22 m/).waitFor();
+  await page
+    .getByRole("status")
+    .filter({ hasText: "10:00:00 SAST" })
+    .waitFor({ timeout: 3000 });
+  assert.equal(await page.locator('[data-do="retry"],.map').count(), 0);
+  await page.evaluate(() => {
+    window.gpsDelay = false;
+  });
+  // The visible card picks up a late report without a click or an app reopen.
+  await page.getByText(/GPS · .*±22 m/).waitFor({ timeout: 8000 });
+  assert.equal(await page.evaluate(() => window.card.gpsPending), false);
   await checkLayout();
   await click("gps-refresh");
   await page.getByText("Silent GPS refresh · Off").waitFor();

@@ -6,6 +6,7 @@ from homeassistant.helpers import entity_registry as er
 
 from .const import DOMAIN
 from .model import point
+from .near_me import GPSPending
 from .providers import Unavailable
 
 try:
@@ -110,6 +111,8 @@ async def command(hass, connection, msg):
             result = {**c.data, "usage": c.client.usage(), "near_enabled": can_locate}
             if admin and can_locate:
                 result["gps_refresh"] = c.near.refresh_enabled(connection.user.id)
+    except GPSPending as exc:
+        connection.send_error(mid, "gps_pending", str(exc))
     except Unavailable as exc:
         connection.send_error(mid, "unavailable", str(exc))
     except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
