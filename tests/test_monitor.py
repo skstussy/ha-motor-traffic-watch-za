@@ -156,6 +156,41 @@ def test_route_response():
     assert p.parse_route({"routes": [v]})["level"] == "Unknown"
 
 
+def test_multiple_sections_follow_geometry_and_keep_provider_total():
+    # The first two starts round to the same distance on a short stretch.
+    points = [dict(latitude=-26.2, longitude=28.04 + i * 0.0001) for i in range(7)]
+    route = dict(
+        summary=dict(lengthInMeters=60, travelTimeInSeconds=360, trafficDelayInSeconds=300),
+        legs=[dict(points=points)],
+        sections=[
+            dict(
+                sectionType="TRAFFIC",
+                startPointIndex=i,
+                endPointIndex=i + 1,
+                simpleCategory=kind,
+                delayInSeconds=seconds,
+            )
+            for i, kind, seconds in [(4, "JAM", 73), (2, "ROAD_WORK", 125), (0, "JAM", 102)]
+        ]
+        + [dict(sectionType="TOLL_ROAD", startPointIndex=1, endPointIndex=5)],
+    )
+    trip = p.parse_route({"routes": [route]})
+    assert [(h["kind"], h["delay"]) for h in trip["hazards"]] == [
+        ("Congestion", 1.7),
+        ("Roadworks", 2.1),
+        ("Congestion", 1.2),
+    ]
+    for i, hazard in enumerate(trip["hazards"]):
+        assert hazard["line"] == trip["line"][2 * i : 2 * i + 2]
+        assert hazard["point"] == hazard["line"][0]
+    assert trip["traffic_delay"] == 5
+    for section in route["sections"][:3]:
+        section["delayInSeconds"] = 100
+    trip = p.parse_route({"routes": [route]})
+    assert [h["delay"] for h in trip["hazards"]] == [1.7, 1.7, 1.7]
+    assert trip["traffic_delay"] == 5
+
+
 def test_incidents_and_flow():
     data = dict(
         incidents=[
@@ -214,6 +249,53 @@ class Response:
 
     async def iter_chunked(self, size):
         yield self.payload
+
+
+def test_cache_metadata_belongs_to_each_response(monkeypatch):
+    async def run():
+        clock, session = Mock(), Mock()
+        monkeypatch.setattr(p, "time", clock)
+        cfg = {**DEFAULTS, "tomtom": "test", "itraffic": "test", "interval": 5}
+        client = p.Client(session, cfg, {}, Mock())
+        api = p.TomTom(client)
+        route = dict(
+            summary=dict(lengthInMeters=1000, travelTimeInSeconds=60),
+            legs=[
+                dict(
+                    points=[
+                        dict(latitude=x, longitude=y) for x, y in [HOME, ROUTE["destination"]]
+                    ]
+                )
+            ],
+        )
+        session.get.return_value = Response(payload=json.dumps({"routes": [route]}).encode())
+        clock.time.return_value = 1000
+        first = await api.route(HOME, ROUTE["destination"])
+        clock.time.return_value = 1299
+        hit = await api.route(HOME, ROUTE["destination"])
+        assert hit == dict(first, cached=True)
+        assert not first["cached"] and hit["refresh_at"] == 1300
+        assert client.counts()["Routing"] == 1
+        clock.time.return_value = 1300
+        fresh = await api.route(HOME, ROUTE["destination"])
+        assert not fresh["cached"] and fresh["refresh_at"] == 1600
+        assert client.counts()["Routing"] == 2
+
+        session.get.return_value = Response()
+        await api.nearby(HOME, 5)
+        clock.time.return_value = 1600
+        await api.nearby(HOME, 10)
+        assert client.incidents_at == 1600
+        await api.nearby(HOME, 5)
+        assert client.incidents_at == 1300
+        session.get.return_value = Response(payload=b"[]")
+        agency = p.ITraffic(client)
+        await agency.nearby(HOME, 5)
+        clock.time.return_value = 1800
+        await agency.nearby(HOME, 5, camera=True)
+        assert client.incidents_at == 1600
+
+    asyncio.run(run())
 
 
 def test_budget_recovery_and_redaction():

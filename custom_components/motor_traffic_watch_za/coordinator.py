@@ -129,10 +129,12 @@ class TrafficCoordinator(DataUpdateCoordinator):
         errors = []
         events = []
         covered = False
+        incidents_at = None
         if cfg["incidents"] != "none":
             provider = self.tom if cfg["incidents"] == "tomtom" else self.local
             try:
                 events = sorted(await provider.nearby(home, radius), key=lambda e: e["km"])
+                incidents_at = self.client.incidents_at
                 covered = True
             except Unavailable as err:
                 errors.append(f"Reports · {err}")
@@ -215,7 +217,7 @@ class TrafficCoordinator(DataUpdateCoordinator):
             home=home,
             radius=radius,
             events=display_events,
-            incidents_at=self.client.success.get("Incidents") if covered else None,
+            incidents_at=incidents_at,
             covered=covered,
             closures=closures,
             routes=routes,

@@ -84,6 +84,8 @@ try {
       destination: line.at(-1),
       arrival: new Date((now + minutes * 60) * 1000).toISOString(),
       at: now,
+      cached: i === 1,
+      refresh_at: now + 600,
       leave: i ? "2026-12-08T07:28:00+02:00" : "2026-12-08T07:21:00+02:00",
       delay: i ? 2 : 9,
       normal: i ? 16 : 21,
@@ -175,7 +177,7 @@ try {
         roads: { N1: 4, N2: 3 },
       },
       history: true,
-      version: "1.2.2",
+      version: "1.2.3",
       incidents_at: now,
       camera_access: true,
       closures: {
@@ -246,6 +248,8 @@ try {
         }
         if (msg.action === "search")
           return [{ name: "Airport test destination", point: [-33.96, 18.55] }];
+        if (msg.action === "check_route" && window.multiRoute)
+          return window.multiRoute;
         if (msg.action === "check_route")
           return {
             ...routes[0],
@@ -299,6 +303,19 @@ try {
   assert.equal(await style("main", "color"), "rgb(225, 225, 225)");
   assert.equal(await page.locator("nav button:visible").count(), 7);
   await snap("overview");
+  const trafficAge = page.locator(".traffic-age");
+  assert.equal(await trafficAge.innerText(), "Traffic just now");
+  await page.evaluate(() => {
+    card.data.incidents_at -= 600;
+    card.render();
+  });
+  assert.equal(await trafficAge.innerText(), "Traffic 10 min ago · Stale");
+  assert.equal(await trafficAge.locator(".expired").count(), 1);
+  await page.getByText("Checked just now").waitFor();
+  await page.evaluate(() => {
+    card.data.incidents_at = data.incidents_at;
+    card.render();
+  });
   assert.deepEqual(
     await page.evaluate(() => {
       const editor = card.constructor.getConfigElement();
@@ -392,6 +409,46 @@ try {
     18.48,
   );
   await snap("routes");
+  await page.evaluate(() => {
+    const r = data.routes[1];
+    const h = {
+      id: "tt1",
+      source: "TomTom Routing",
+      kind: "Congestion",
+      start_km: 1.3,
+      delay: 2.2,
+      point: r.line[1],
+    };
+    r.hazards = [h];
+    r.events.push(h, { ...data.events[1], id: h.id });
+    card.render();
+  });
+  const saved = page.locator(".saved-reports").nth(1);
+  assert.match(
+    await saved.innerText(),
+    /On this route · 1\s+Congestion · 1.3 km from start · \+2.2 min delay/,
+  );
+  assert.match(
+    await saved.innerText(),
+    /Nearby reports · 1\s+Within 250 m of the route · Impact unconfirmed\s+Roadworks · N2/,
+  );
+  assert.doesNotMatch(await saved.innerText(), /Lane closure/);
+  assert.match(
+    await page.locator(".estimate").nth(1).innerText(),
+    /Cached estimate/,
+  );
+  await page.evaluate(() => {
+    card.data.covered = false;
+    card.render();
+  });
+  assert.match(await saved.innerText(), /On this route · 1/);
+  assert.match(await saved.innerText(), /Nearby reports · Unavailable/);
+  await page.evaluate(() => {
+    card.data.covered = true;
+    data.routes[1].events.splice(1);
+    delete data.routes[1].hazards;
+    card.render();
+  });
   await click("tab:3");
   await page.locator("summary").first().click();
   await click("pin:0");
@@ -564,6 +621,7 @@ try {
   assert.equal(await page.locator("details").count(), 1);
   assert.equal(await page.locator("[name=origin]").inputValue(), "gps");
   await snap("near-me");
+  assert.equal(await trafficAge.innerText(), "Traffic just now");
   if (nearShot)
     await page.evaluate(() => {
       card.config.tiles = false;
@@ -614,6 +672,10 @@ try {
     });
     await click("check");
     await page.getByText("On this route · 1").waitFor();
+    assert.match(
+      await page.locator(".estimate").innerText(),
+      /TomTom estimate/,
+    );
     assert.equal(await page.evaluate(() => window.last.item.origin), origin);
     assert.equal(
       await page.evaluate(() => window.last.item.near_view),
@@ -689,6 +751,115 @@ try {
     await click("check");
     assert.equal(await notice.count(), 0);
     assert.equal(await page.locator(".avoided-section").count(), 0);
+    await page.evaluate(() => {
+      const line = Array.from({ length: 14 }, (_, i) => [
+        -33.924 + i * 0.001,
+        18.491 - i * 0.005,
+      ]);
+      window.multiRoute = {
+        ...data.routes[0],
+        line,
+        traffic_delay: 7.2,
+        cached: true,
+        refresh_at: Date.now() / 1000 + 600,
+        hazards: [1, 5, 9].map((start, i) => ({
+          point: line[start],
+          line: line.slice(start, start + 3),
+          kind: i === 1 ? "Roadworks" : "Congestion",
+          start_km: start / 2,
+          delay: [1.7, 4.3, 1.2][i],
+        })),
+      };
+    });
+    await click("check");
+    await page.getByText("On this route · 3").waitFor();
+    assert.equal(await page.evaluate(() => window.last.item.origin), origin);
+    const journey = page.locator(".journey");
+    const estimate = journey.locator(".estimate");
+    assert.match(
+      await estimate.innerText(),
+      /Cached estimate.*\s+Cache expires at 07:28:00 SAST/,
+    );
+    const checkTotal = async (total) => {
+      await journey.getByText("+" + total + " min", { exact: true }).waitFor();
+      assert.equal(
+        await journey
+          .locator(".info > div")
+          .filter({ hasText: "Traffic delay" })
+          .locator("b")
+          .innerText(),
+        total + " min",
+      );
+    };
+    await checkTotal(7.2);
+    const lines = page.locator('path[stroke="#d93845"]');
+    assert.equal(await lines.count(), 3);
+    const numbered = (n) =>
+      page.locator('.leaflet-marker-icon[title="' + n + '"]');
+    for (const [i, delay] of [1.7, 4.3, 1.2].entries()) {
+      const kind = i === 1 ? "Roadworks" : "Congestion";
+      await click("hazard:" + i);
+      for (const target of [numbered(i + 1), lines.nth(i)]) {
+        await target.click();
+        assert.equal(
+          await popup.innerText(),
+          kind +
+            " · " +
+            (0.5 + 2 * i) +
+            " km from start\n+" +
+            delay +
+            " min delay",
+        );
+        await page.locator(".leaflet-popup-close-button").click();
+        await popup.waitFor({ state: "detached" });
+      }
+    }
+    await page.evaluate(() => {
+      const trip = window.multiRoute;
+      trip.traffic_delay = 5;
+      trip.line = [trip.line[0], [-33.924, 18.4911]];
+      for (const h of trip.hazards)
+        Object.assign(h, {
+          line: trip.line,
+          point: trip.line[0],
+          start_km: 0,
+          delay: 1.7,
+        });
+    });
+    await click("check");
+    await checkTotal(5);
+    await page.evaluate(() => {
+      const original = Date.now;
+      Date.now = () => original() + 600000;
+      card.updateTimes();
+      Date.now = original;
+    });
+    await estimate.getByText("Refresh available").waitFor();
+    assert.equal(await trafficAge.innerText(), "Traffic 10 min ago · Stale");
+    const checkPins = async () => {
+      const points = await page.locator(".map .pin").evaluateAll((els) =>
+        els.map((el) => {
+          const { x, y } = el.getBoundingClientRect();
+          return { x, y };
+        }),
+      );
+      assert.equal(points.length, 5);
+      for (const [i, a] of points.entries())
+        for (const b of points.slice(i + 1))
+          assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= 34, "overlapping pins");
+      assert.ok((await page.locator(".route-leader").count()) >= 3);
+    };
+    await checkPins();
+    await page.evaluate(() => card.map.zoomOut(2));
+    await checkPins();
+    for (const i of [1, 2, 3]) {
+      await numbered(i).click();
+      assert.match(await popup.innerText(), /\+1.7 min delay/);
+      await page.locator(".leaflet-popup-close-button").click();
+      await popup.waitFor({ state: "detached" });
+    }
+    await checkLayout();
+    await page.evaluate(() => delete window.multiRoute);
     await click("cleartrip");
   };
   await lookup("gps");
@@ -799,7 +970,7 @@ try {
   await page.getByText(/Traffic unavailable/).waitFor();
   assert.deepEqual(errors, []);
   console.log(
-    "Card passed · HA theme, compact layout, GPS, radius, favourites, routes, closure filters, navigation, clusters, layers, tile referrer and 403 fallback, mobile layout, offline",
+    "Card passed · HA theme, compact layout, GPS, radius, favourites, route cache, traffic age, saved reports, Home and GPS multi-incident delays, crowded pins, closure filters, navigation, clusters, layers, tile referrer and 403 fallback, mobile layout, offline",
   );
 } finally {
   await browser.close();

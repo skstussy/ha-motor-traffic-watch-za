@@ -21,9 +21,9 @@ The map and route editor work without credentials. For live services supply your
 
 ## Dashboard and themes
 
-**New in v1.2.2** · In [Home and Near Me route checks](#check-a-destination), tap a numbered marker or red road section to see its traffic delay. [Nearby closures the route avoids](#nearby-road-closures) still appear in dashed amber.
+**New in v1.2.3** · Near Me keeps the newest reports that cover your selected radius. The header shows traffic age, and route checks show when a cached estimate can refresh. **My Routes** separates on-route incidents from nearby reports. On short stretches, numbered markers spread out so you can tap each delay.
 
-Update the integration, restart Home Assistant and reload each dashboard or Companion App frontend. Check the card footer for v1.2.2. Existing routes, schedules, API keys, GPS preferences and notification settings carry over.
+Update the integration, restart Home Assistant and reload each dashboard or Companion App frontend. Check the card footer for v1.2.3. Existing routes, schedules, API keys, GPS preferences and notification settings carry over.
 
 ### Choose the appearance
 
@@ -49,7 +49,9 @@ tiles: true
 
 ### Read the dashboard
 
-- **Overview** shows monitoring status and time since the last Home check. The footer gives the last successful provider request in SAST. Tap **Active routes** for routes with estimates, then **Show all routes** to include inactive schedules. Delay badges show extra minutes against the route baseline.
+- **Traffic** shows how long ago the incident provider supplied the displayed reports. **Stale** appears in amber once the configured incident interval has elapsed. **Checked** shows when Home Assistant last ran the Home check. A recent check can reuse older reports. In Near Me, **GPS** shows the age of the phone location separately.
+- **Overview** shows monitoring status. The footer gives the last successful provider request in SAST. Tap **Active routes** for routes with estimates, then **Show all routes** to include inactive schedules. Delay badges show extra minutes against the route baseline.
+- **My Routes** lists sections identified by TomTom Routing under **On this route**. **Nearby reports** lists other area reports within about 250 m of the route. These may affect a parallel road, bridge or opposite carriageway. A matching incident ID appears only in the on-route list. The disruption sensor and existing alert rules still consider both groups.
 - **Incidents** counts individual reports. With TomTom coverage, **Certain closures** and **Probable closures** count distinct affected sections by confidence. Tap either tile to filter the reports. Expand a report for its details or choose **Show on map**. [How the sensor counts closures](#how-are-active-road-closures-counted)
 - On narrow cards, use **Overview**, **Map**, **Routes**, **Incidents** and **More**. **Map** opens Live Traffic and **Routes** opens My Routes. **More** contains Statistics, Settings and Cameras when camera access is enabled. On wide cards these views have their own tabs. A saved Cameras opening tab falls back to Overview while camera access is off.
 - Open **Layers** on either map to show or hide incident types and the radius. Home also offers saved routes, watched roads and authorised cameras. These choices affect the map only. With tiles enabled, **Map style** offers Follow card, Light or Dark. The dark style recolours the same OpenStreetMap tiles while keeping traffic overlays and attribution intact.
@@ -116,9 +118,13 @@ Open the configured Home Assistant HTTPS address in Safari on the affected Wi-Fi
 1. As an administrator, open **Home → Live Traffic** (**Map** on a narrow card) or **Near Me**. Choose **Home** or **Companion GPS** in **From**. GPS appears after a tracker is configured.
 2. Search for a South African address or place and choose a result. You can also tap the map or enter `latitude, longitude` to skip the search request. Text search uses TomTom Search. Route checks need TomTom Routing even when the radius uses i-TRAFFIC.
 3. Select **Check route**. Review distance, travel time, arrival and delay. The map marks the start and destination with A and B. Numbered markers and red segments match **On this route**. Select an issue to zoom to it.
-4. **Recheck** requests the route again, using the latest available phone fix when applicable. Identical requests can reuse the route cache for the configured routes interval. **Close route** returns to the map. Checking a route does not save a commute or create notifications.
+4. Select **Recheck** to request the route again, using the latest available phone fix when applicable. **Close route** returns to the map. Checking a route does not save a commute or create notifications.
 
-In **Home** and **Near Me**, tap a **numbered marker** or a **red section** to see the incident type, distance from the start and estimated delay for that section. For example, a popup might show **Congestion · 13.4 km from start** and **+2.9 min delay**. **No delay** means TomTom reported zero for that section. **Delay unavailable** means no estimate was supplied. The route summary shows the delay for the whole trip.
+**Cached estimate** means an identical request reused a previous result. The card shows the estimate age and the cache expiry time in SAST. For a new estimate on the same route, wait for **Refresh available** and select **Recheck**. The preview stays open without requesting another route automatically. A changed GPS origin or destination can trigger a new request sooner. Saved routes refresh on their next scheduled check, subject to provider availability and request limits.
+
+In **Home** and **Near Me**, tap a **numbered marker** or a **red section** to see the incident type, distance from the start and estimated delay for that section. When markers would overlap, thin lines connect the displaced markers to their original positions. Zoom in or select an issue from the list to inspect a short section.
+
+A popup might show **Congestion · 13.4 km from start** and **+2.9 min delay**. **No delay** means TomTom reported zero for that section. **Delay unavailable** means no estimate was supplied. **Traffic delay** uses TomTom’s whole-trip estimate. Rounded or missing section delays can make the sum of the popups differ from that total. If TomTom omits the total, the card labels the comparison against the historical or free-flow baseline separately.
 
 **Save a favourite** · Choose a search result, coordinates or a map point and tap **Save favourite**. Give it a name. Tap the saved name below the search box to reuse it from Home or GPS. Select it and tap **Remove favourite** to delete it. Only the name and destination coordinates are saved, in this browser’s local storage for the current Home Assistant account and site. The starting location is never saved with it. Favourites do not sync across devices or server addresses. Clearing site data removes them. Avoid saving private places on shared devices. Choose **Route here** in Home for a scheduled, shared route.
 
@@ -149,7 +155,8 @@ Home Assistant checks the phone every minute outside quiet hours when proximity 
 ### Privacy, coverage and request limits
 
 - With alerts off, Near Me normally checks every 30 seconds while the view is open. Selecting a destination or viewing a route pauses automatic updates to that view. Phone position updates can lag behind movement.
-- When the full phone radius lies inside home coverage, Near Me reuses the available home feed. Otherwise TomTom receives a search area around the phone, with up to 5 km of extra coverage for movement. When proximity alerts are enabled, a new area also covers the configured alert radius even if the view is smaller. Only reports inside the selected radius are shown. New areas are normally requested at most once every five minutes. Travelling beyond coverage can temporarily pause results. Cached reports follow the incident interval. i-TRAFFIC uses one agency feed filtered separately for each location.
+- Near Me compares Home reports with the current phone area and uses the newest snapshot covering the entire selected radius. After reducing the radius from 25 km to 5 km, for example, you keep the newer phone reports even if Home now covers the smaller area. A newer Home snapshot takes over when it covers the full view. If Home covers the view and its refresh is due, the card can briefly show **Stale** while waiting for the scheduled check. This avoids sending an extra phone area to TomTom.
+- When neither area covers the view, TomTom receives a search area around the phone, with up to 5 km of extra coverage for movement. When proximity alerts are enabled, a new area also covers the configured alert radius even if the view is smaller. Only reports inside the selected radius are shown. New areas are normally requested at most once every five minutes. Travelling beyond coverage can temporarily pause results. Cached phone reports expire at the incident interval. i-TRAFFIC uses one agency feed filtered separately for each location.
 - Both modes share provider limits. Near Me reserves estimated remaining scheduled home incident calls for the month before making an extra TomTom request. Provider outages, backoff and account limits can still affect both modes.
 - Phone coordinates are processed in memory and excluded from this integration's stored history. Home Assistant may keep its own tracker history. Using **Companion GPS** for a search or route sends that starting location to TomTom. Public map tiles reveal the viewed area to OpenStreetMap. Disable public tiles in the card editor to avoid those requests.
 
@@ -157,7 +164,7 @@ Home Assistant checks the phone every minute outside quiet hours when proximity 
 
 Use Home Assistant Core 2026.4 or later with the frontend enabled. The local smoke test targets Core 2026.12.2. Back up your configuration before upgrading.
 
-1. Extract the installation ZIP (for example, `ha-motor-traffic-watch-za-v1.2.2.zip`) from [GitHub Releases](https://github.com/skstussy/ha-motor-traffic-watch-za/releases) or your local build into your Home Assistant configuration directory. You should have `/config/custom_components/motor_traffic_watch_za/manifest.json`. Restart Home Assistant.
+1. Extract the installation ZIP (for example, `ha-motor-traffic-watch-za-v1.2.3.zip`) from [GitHub Releases](https://github.com/skstussy/ha-motor-traffic-watch-za/releases) or your local build into your Home Assistant configuration directory. You should have `/config/custom_components/motor_traffic_watch_za/manifest.json`. Restart Home Assistant.
 2. Follow [Set up TomTom for free](#set-up-tomtom-for-free) to configure the integration and add the card.
 
 ### HACS custom repository
@@ -290,9 +297,10 @@ npm run build
 npm test
 python tests/ha_smoke.py
 ruff check custom_components tests tools
+ruff format --check custom_components tests tools
 python tools/release.py
 ```
 
-The Core smoke test boots a temporary configuration on localhost port 18138. No credentials are needed. API tests use simulated responses. To refresh screenshots set the environment variable `SCREENSHOTS=1` when running the browser tests. This enables network access to OSM tiles. The release script checks the component version and archive integrity, then writes the installation ZIP, source ZIP and checksums to `dist/`. GitHub Actions also runs hassfest and HACS checks, which require a published repository with appropriate metadata.
+The Core smoke test boots a temporary configuration on localhost port 18138. No credentials are needed. API tests use simulated responses. The browser suite checks three incidents from both Home and GPS, including each popup, the whole-trip delay and crowded markers. To refresh screenshots set the environment variable `SCREENSHOTS=1` when running the browser tests. This enables network access to OSM tiles. The release script checks the component version and archive integrity, then writes the installation ZIP, source ZIP and checksums to `dist/`. GitHub Actions also runs hassfest and HACS checks, which require a published repository with appropriate metadata.
 
 The project uses [Leaflet](https://leafletjs.com/) under its [BSD licence](custom_components/motor_traffic_watch_za/www/LEAFLET-LICENSE.txt). Geography © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Provider content remains subject to its own terms.

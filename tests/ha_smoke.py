@@ -116,9 +116,13 @@ async def run(path):
                 }
             )
         )
+        refresh_at = time.time() + 600
+        c.tom.route.return_value.update(cached=True, refresh_at=refresh_at)
         await c.async_refresh()
         await c.async_refresh()
         await hass.async_block_till_done()
+        assert c.data["routes"][0]["cached"]
+        assert c.data["routes"][0]["refresh_at"] == refresh_at
         assert hass.states.get("sensor.motor_traffic_watch_za_work_commute").state == "40.0"
         assert (
             hass.states.get("binary_sensor.motor_traffic_watch_za_work_route_disruption").state
@@ -168,7 +172,7 @@ async def run(path):
         )
         reverse = dict(closure, id="tt2", line=line[::-1], point=line[-1], endpoints=["B", "A"])
         c.tom.nearby = AsyncMock(return_value=[closure, reverse])
-        c.client.success["Incidents"] = time.time()
+        c.client.incidents_at = c.client.success["Incidents"] = time.time()
         await c.async_refresh()
         await hass.async_block_till_done()
         state = hass.states.get(sensor)
@@ -355,6 +359,7 @@ async def run(path):
         preview = conn.send_result.call_args.args[1]
         assert "alternatives" not in preview and len(preview["hazards"]) == 1
         assert preview["hazards"][0]["source"] == "TomTom Routing"
+        assert preview["cached"] and preview["refresh_at"] == refresh_at
         c.tom.route.assert_awaited_with(line[1], [-33.96, 18.55])
         hass.states.async_set(phone, "unavailable")
         conn.send_error.reset_mock()
@@ -364,6 +369,7 @@ async def run(path):
         check["item"]["origin"] = "home"
         await command.__wrapped__(hass, conn, check)
         c.tom.route.assert_awaited_with(c.home, [-33.96, 18.55])
+        assert conn.send_result.call_args.args[1]["refresh_at"] == refresh_at
         assert c.data == home_payload and hass.states.get(sensor).state == home_state
         conn.user.is_admin = False
         conn.user.permissions.check_entity.side_effect = lambda key, _: key != phone

@@ -169,17 +169,25 @@ class NearMe:
     async def reports(self, pos, radius, ts):
         c = self.c
         if self.cfg["incidents"] == "itraffic":
-            return await c.local.nearby(pos, radius), c.client.success.get("i-TRAFFIC", ts)
+            return await c.local.nearby(pos, radius), c.client.incidents_at or ts
         if self.cfg["incidents"] != "tomtom":
             raise Unavailable("Select an incident provider in Configure.")
+        # Shrinking the view can make both areas eligible. Compare the timestamps
+        # of the actual reports, not the last coordinator poll or GPS fix.
+        ttl = self.cfg["incident_interval"] * 60
+        home_at = None
         if distance(pos, c.home) + radius <= c.cfg["radius"] and c.data.get("covered"):
-            return c.data["events"], c.client.success.get("Incidents", c.data["checked"])
+            home_at = c.data.get("incidents_at") or c.data["checked"]
         if self.area:
             center, outer, at, events = self.area
-            if ts - at >= self.cfg["incident_interval"] * 60:
+            if ts - at >= ttl:
                 self.area = None
-            elif distance(pos, center) + radius <= outer:
+            elif (home_at is None or at > home_at) and distance(pos, center) + radius <= outer:
                 return events, at
+        if home_at is not None:
+            # Keep Home's polling schedule even between expiry and the next
+            # poll. The card flags stale data without sending a phone area.
+            return c.data["events"], home_at
         if ts < self.next_area:
             if self.area_error:
                 raise Unavailable(self.area_error)
@@ -198,7 +206,7 @@ class NearMe:
             self.next_area = ts + 60
             raise
         self.area_error = None
-        at = self.tom.client.success.get("Incidents", ts)
+        at = self.tom.client.incidents_at or ts
         self.area = (pos, outer, at, events)
         return events, at
 

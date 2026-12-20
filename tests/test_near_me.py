@@ -222,6 +222,31 @@ def test_nearest_segment_crossing_radius_and_order():
     assert reports == before
 
 
+def test_radius_changes_use_newest_complete_traffic_snapshot():
+    async def run():
+        near, _ = phone_view()
+        c = near.c
+        near.cfg.update(incidents="tomtom", radius=20, incident_interval=20)
+        c.home = HOME
+        c.data = dict(covered=True, incidents_at=1000, checked=1900, events=["home"])
+        near.tom.nearby = AsyncMock(return_value=["phone"])
+        assert await near.reports(HOME, 25, 1840) == (["phone"], 1840)
+        for radius in (10, 5):
+            assert await near.reports(HOME, radius, 1900) == (["phone"], 1840)
+        assert c.data["events"] == ["home"]
+        c.data["incidents_at"] = 1950
+        assert await near.reports(HOME, 5, 1960) == (["home"], 1950)
+        assert await near.reports(HOME, 25, 1960) == (["phone"], 1840)
+        assert await near.reports(HOME, 5, 3040) == (["home"], 1950)
+        assert near.area is None
+        # Home still covers this view while waiting for the scheduled refresh.
+        assert await near.reports(HOME, 5, 3150) == (["home"], 1950)
+        near.tom.nearby.assert_awaited_once_with(HOME, 30)
+        c.hass.services.async_call.assert_not_called()
+
+    asyncio.run(run())
+
+
 def test_phone_area_reuse_movement_and_home_budget():
     async def run():
         cfg = {**DEFAULTS, "tomtom": "test", "incidents_limit": 1}

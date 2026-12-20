@@ -44,6 +44,7 @@ class Client:
         self.lock = asyncio.Lock()
         self.status = {}
         self.success = {}
+        self.incidents_at = None
         self.images = {}
 
     def counts(self):
@@ -81,13 +82,23 @@ class Client:
             )
         return result
 
+    def _result(self, api, url, item, *, cached):
+        expires, value, fetched = item
+        if api == "Routing":
+            # A later cache hit must not change an already displayed estimate.
+            return dict(value, cached=cached, refresh_at=expires)
+        if api == "Incidents" or (api == LOCAL and url == ZA + "getevents"):
+            # Cameras share the i-TRAFFIC quota, but not the incident feed's age.
+            self.incidents_at = fetched
+        return value
+
     async def read(self, api, url, params, ttl, parse, image=False):
         tag = (api, url, str(params))
         async with self.lock:
             now = time.time()
             item = self.cache.get(tag)
             if item and item[0] > now:
-                return item[1]
+                return self._result(api, url, item, cached=True)
             self.cache = {k: v for k, v in self.cache.items() if v[0] > now}
             counts = self.counts()
             if self.mobile and api == "Incidents":
@@ -169,8 +180,8 @@ class Client:
                 raise Unavailable("Invalid response") from None
             self.status[api] = "Available"
             self.success[api] = now
-            self.cache[tag] = (now + ttl, value)
-            return value
+            self.cache[tag] = (now + ttl, value, now)
+            return self._result(api, url, self.cache[tag], cached=False)
 
     async def snapshot(self, camera):
         url = camera.get("_url")
@@ -348,9 +359,8 @@ def parse_route(data):
         offsets = [0.0]
         for a, b in zip(line, line[1:]):
             offsets.append(offsets[-1] + distance(a, b))
-        for section in v.get("sections", []):
-            if section.get("sectionType") != "TRAFFIC":
-                continue
+        sections = (s for s in v.get("sections", []) if s.get("sectionType") == "TRAFFIC")
+        for section in sorted(sections, key=lambda s: s["startPointIndex"]):
             start = section["startPointIndex"]
             end = section["endPointIndex"]
             if not 0 <= start <= end < len(line):
@@ -379,7 +389,7 @@ def parse_route(data):
             )
         now = datetime.now(SAST)
         return dict(
-            hazards=sorted(hazards, key=lambda h: h["start_km"]),
+            hazards=hazards,
             minutes=round(seconds / 60, 1),
             km=round(length / 1000, 1),
             speed=round(length * 3.6 / seconds),

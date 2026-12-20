@@ -115,7 +115,7 @@ const esc = (v) =>
         c
       ],
   );
-const time = (v, date = false) => {
+const time = (v, date = false, seconds = false) => {
   if (!v) return "—";
   const d = new Date(typeof v === "number" ? v * 1000 : v);
   return isNaN(+d)
@@ -124,6 +124,7 @@ const time = (v, date = false) => {
         timeZone: "Africa/Johannesburg",
         hour: "2-digit",
         minute: "2-digit",
+        ...(seconds ? { second: "2-digit" } : {}),
         hourCycle: "h23",
         ...(date ? { day: "numeric", month: "short" } : {}),
       });
@@ -193,6 +194,23 @@ const ago = (ts) => {
         : minutes < 1440
           ? Math.floor(minutes / 60) + " h ago"
           : Math.floor(minutes / 1440) + " d ago";
+};
+const routeFreshness = (trip) =>
+  `<small class="estimate"><strong>${trip.cached ? "Cached estimate" : "TomTom estimate"}</strong> · <span data-ts="${trip.at}">${ago(trip.at)}</span> · ${time(trip.at, true)} SAST${trip.refresh_at ? `<span data-refresh="${trip.refresh_at}"></span>` : ""}</small>`;
+const savedReports = (route, covered) => {
+  const hazards = route.hazards || [];
+  const ids = new Set(hazards.map((h) => h.id).filter(Boolean));
+  // The disruption sensor uses the combined list. Only the routing response
+  // can confirm which sections affect the suggested route.
+  const nearby = route.events.filter(
+    (e) => e.source !== "TomTom Routing" && !ids.has(e.id),
+  );
+  return `<div class="saved-reports">
+    <h3>On this route · ${hazards.length}</h3>
+    ${hazards.map((h) => `<p>${esc(h.kind)} · ${esc(h.start_km)} km from start · ${sectionDelay(h.delay)}</p>`).join("") || "<small>No traffic sections reported by TomTom Routing</small>"}
+    <h3>Nearby reports · ${covered ? nearby.length : "Unavailable"}</h3>
+    ${covered ? `<small>Within 250 m of the route · Impact unconfirmed</small>${nearby.map((e) => `<p>${esc(e.kind)} · ${esc(e.road)}</p>`).join("")}` : ""}
+  </div>`;
 };
 const delayBadge = (v) =>
   v == null
@@ -350,6 +368,7 @@ class TrafficCard extends HTMLElement {
     this.resize?.disconnect();
     this.map?.remove();
     this.group = this.incidentGroup = null;
+    this.routePins = this.leaders = null;
     this.map = null;
   }
   start() {
@@ -503,16 +522,35 @@ class TrafficCard extends HTMLElement {
     this.render();
   }
   updateTimes() {
+    const now = Date.now() / 1000;
     for (const el of this.main.querySelectorAll("[data-ts]")) {
       const ts = +el.dataset.ts;
-      const expired =
-        el.classList.contains("gps-age") && Date.now() / 1000 - ts > 900;
-      el.textContent = expired ? "Expired · " + ago(ts) : ago(ts);
-      el.classList.toggle("expired", expired);
+      const expired = el.classList.contains("gps-age") && now - ts > 900;
+      const stale = el.hasAttribute("data-ttl") && now - ts >= +el.dataset.ttl;
+      el.textContent =
+        (expired ? "Expired · " : "") + ago(ts) + (stale ? " · Stale" : "");
+      el.classList.toggle("expired", expired || stale);
+    }
+    for (const el of this.main.querySelectorAll("[data-refresh]")) {
+      const at = +el.dataset.refresh;
+      el.textContent =
+        now >= at
+          ? this.preview
+            ? "Refresh available"
+            : "Awaiting scheduled check"
+          : `Cache expires at ${time(at, false, true)} SAST`;
     }
   }
-  header(status, colour, ts, radius) {
-    return `<header>${mark}<div class="grow"><h1>Motor Traffic Watch ZA</h1><div class="sub status"><span style="--t:var(--${colour})"><i class="dot"></i> ${status}</span>${ts ? `<span title="${time(ts, true)} SAST">Updated <span data-ts="${ts}">${ago(ts)}</span></span>` : ""}${radius ? `<span>${radius} km</span>` : ""}</div></div>${this.modeSwitch()}</header>`;
+  header(status, colour, area) {
+    const ts = area?.incidents_at;
+    const name = area?.provider === "itraffic" ? "i-TRAFFIC" : "Incidents";
+    const interval = this.data.usage?.find((v) => v.name === name)?.interval;
+    return `<header>${mark}<div class="grow"><h1>Motor Traffic Watch ZA</h1><div class="sub status">
+      <span style="--t:var(--${colour})"><i class="dot"></i> ${status}</span>
+      ${area?.provider && area.provider !== "none" ? `<span class="traffic-age">Traffic ${ts ? `<span title="${time(ts, true)} SAST" data-ts="${ts}" data-ttl="${interval ? interval * 60 : Infinity}">${ago(ts)}</span>` : "unavailable"}</span>` : ""}
+      ${area?.radius ? `<span>${area.radius} km</span>` : ""}
+      ${!this.nearMode && area?.checked ? `<span title="${time(area.checked, true)} SAST">Checked <span data-ts="${area.checked}">${ago(area.checked)}</span></span>` : ""}
+      </div></div>${this.modeSwitch()}</header>`;
   }
   navigation(d) {
     const tabButton = (i, label = tabs[i]) =>
@@ -541,7 +579,7 @@ class TrafficCard extends HTMLElement {
     const radius = d?.configured_radius ?? d?.radius;
     const waiting =
       this.gpsPending || (!this.nearError && !d && this.data.near_enabled);
-    this.main.innerHTML = `${this.header(d ? "Near Me" : waiting ? "Checking GPS" : "Near Me unavailable", d ? "mint" : "amber", d?.last, d?.radius)}
+    this.main.innerHTML = `${this.header(d ? "Near Me" : waiting ? "Checking GPS" : "Near Me unavailable", d ? "mint" : "amber", d)}
       <div class="error" role="alert" style="color:var(--amber)"></div>
       ${typeof refresh === "boolean" ? `<div class="row"><button type="button" data-do="gps-refresh" aria-pressed="${refresh}">Silent GPS refresh · ${refresh ? "On" : "Off"}</button><small class="grow">Requests a fresh location when GPS expires. Alert settings stay separate.</small></div>` : ""}
       ${
@@ -946,7 +984,7 @@ class TrafficCard extends HTMLElement {
     const open = [...this.main.querySelectorAll("details[open]")].map(
       (el) => el.dataset.key,
     );
-    this.main.innerHTML = `${this.header(status, stale || d.errors.length ? "amber" : status === "Map only" ? "blue" : "mint", d.checked, d.radius)}
+    this.main.innerHTML = `${this.header(status, stale || d.errors.length ? "amber" : status === "Map only" ? "blue" : "mint", d)}
     ${this.navigation(d)}
     <div class="error" role="alert" style="color:var(--amber)"></div>
     ${stale ? '<div class="message">Refresh delayed. Values below are from the last check.</div>' : ""}
@@ -955,6 +993,7 @@ class TrafficCard extends HTMLElement {
     <footer><span>Last successful request · ${time(d.last, true)} SAST</span><span>${d.routing ? "© TomTom · " : ""}${d.provider === "itraffic" || d.camera_access ? "SANRAL i-TRAFFIC · " : ""}v${esc(d.version)}</span></footer>`;
     for (let el of this.main.querySelectorAll("details"))
       if (open.includes(el.dataset.key)) el.open = true;
+    this.updateTimes();
     if (this.tab < 2) this.initMap();
     if (this.tab === 4)
       for (const c of d.cameras)
@@ -1052,7 +1091,7 @@ class TrafficCard extends HTMLElement {
       <div class="row"><h3>${this.origin === "gps" ? "Companion GPS" : "Home"} → ${esc(this.destName || pointText(this.selected))}</h3><div class="actions">${button("check", "Recheck")}${button("cleartrip", "Close route")}</div></div>
       ${delayBadge(trip.traffic_delay ?? trip.delay)}
       ${info({ Distance: trip.km + " km", "Travel time": mins(trip.minutes), Arrival: time(trip.arrival) + " SAST", [trip.traffic_delay != null ? "Traffic delay" : "Extra vs " + (trip.baseline || "normal")]: mins(trip.traffic_delay ?? trip.delay) })}
-      <small>TomTom Routing · ${time(trip.at, true)} SAST · Snapshot of the primary route</small>
+      ${routeFreshness(trip)}
       <h3>On this route · ${trip.hazards.length}</h3>
       ${trip.hazards.map((h, i) => button("hazard:" + i, `<b>${i + 1} · ${esc(h.kind)}</b><span>${h.start_km} km from start${h.delay != null ? " · " + mins(h.delay) + " delay" : ""}</span>`, "item")).join("") || empty("TomTom reported no traffic sections on this route.")}
       <small>Only traffic sections assigned to the suggested route count here.</small>
@@ -1279,9 +1318,10 @@ class TrafficCard extends HTMLElement {
       map.fitBounds(L.latLng(d.center ?? d.home).toBounds(d.radius * 2000), {
         maxZoom: 15,
       });
-    map.on("zoomend", () => this.drawIncidents());
+    if (!this.preview) map.on("zoomend", () => this.drawIncidents());
     map.on("moveend", () => {
       this.view = [map.getCenter(), map.getZoom()];
+      if (this.preview) this.positionRoutePins();
     });
     if (this.tab === 1 && !this.preview)
       map.on("click", (e) => {
@@ -1336,7 +1376,7 @@ class TrafficCard extends HTMLElement {
         for (const h of r.hazards || [])
           add(
             h,
-            esc(h.kind) + " · " + sectionDelay(h.delay) + " · TomTom Routing",
+            `On route · ${esc(r.name)}<br>${esc(h.kind)} · ${sectionDelay(h.delay)} · TomTom Routing`,
           );
     for (const { items } of clusters) {
       const first = items[0],
@@ -1383,6 +1423,58 @@ class TrafficCard extends HTMLElement {
       }
     }
   }
+  positionRoutePins() {
+    // Reproject the original anchors on every zoom or resize. Only the labels
+    // move. The routing geometry and each popup's section stay unchanged.
+    if (!this.routePins) return;
+    this.leaders.clearLayers();
+    const map = this.map,
+      size = map.getSize(),
+      occupied = [];
+    const free = (p) => occupied.every((q) => q.distanceTo(p) >= 36);
+    const fits = (p) =>
+      p.x >= 18 &&
+      p.x <= size.x - 18 &&
+      p.y >= 18 &&
+      p.y <= size.y - 32 &&
+      (p.x >= 60 || p.y >= 96);
+    const place = (anchor) => {
+      if (fits(anchor) && free(anchor)) return anchor;
+      for (
+        let ring = 1;
+        ring <= 1 + Math.ceil(Math.hypot(size.x, size.y) / 40);
+        ring++
+      ) {
+        for (let i = 0; i < 8 * ring; i++) {
+          const angle = (i * Math.PI) / (4 * ring);
+          const p = anchor
+            .add([40 * ring * Math.cos(angle), 40 * ring * Math.sin(angle)])
+            .round();
+          if (fits(p) && free(p)) return p;
+        }
+      }
+      return anchor;
+    };
+    for (const { point, marker } of this.routePins) {
+      const anchor = map.latLngToContainerPoint(point);
+      const visible =
+        anchor.x >= 0 &&
+        anchor.x <= size.x &&
+        anchor.y >= 0 &&
+        anchor.y <= size.y;
+      const pos = visible ? place(anchor) : anchor;
+      occupied.push(pos);
+      const target = pos === anchor ? point : map.containerPointToLatLng(pos);
+      if (!marker.getLatLng().equals(target)) marker.setLatLng(target);
+      if (pos !== anchor)
+        L.polyline([point, target], {
+          color: "#602845",
+          weight: 2,
+          interactive: false,
+          className: "route-leader",
+        }).addTo(this.leaders);
+    }
+  }
   draw() {
     const d = this.nearMode ? this.nearData : this.data,
       m = this.map,
@@ -1407,6 +1499,10 @@ class TrafficCard extends HTMLElement {
         .addTo(group);
     if (this.preview) {
       const trip = this.preview;
+      this.leaders = L.layerGroup().addTo(group);
+      this.routePins = [];
+      const routePin = (point, ...args) =>
+        this.routePins.push({ point, marker: pin(point, ...args) });
       for (const e of trip.avoided) {
         L.polyline(e.line, {
           color: "#f6ab27",
@@ -1420,13 +1516,13 @@ class TrafficCard extends HTMLElement {
           .addTo(group);
       }
       L.polyline(trip.line, { color: "#258aff", weight: 6 }).addTo(group);
-      pin(
+      routePin(
         trip.line[0],
         "A",
         "#1462dc",
         this.origin === "gps" ? "Companion GPS" : "Home",
       );
-      pin(
+      routePin(
         trip.line.at(-1),
         "B",
         "#1164d7",
@@ -1437,8 +1533,9 @@ class TrafficCard extends HTMLElement {
         L.polyline(h.line, { color: "#d93845", weight: 8 })
           .bindPopup(text)
           .addTo(group);
-        pin(h.point, String(i + 1), "#a6173c", text);
+        routePin(h.point, String(i + 1), "#a6173c", text);
       });
+      this.positionRoutePins();
       return;
     }
     if (this.nearMode)
@@ -1538,8 +1635,8 @@ class TrafficCard extends HTMLElement {
         ? empty(esc(r.error))
         : `<div class="row">${gauge(r)}<div><b class="num">${mins(r.minutes)}</b>${badge(r.level)}${delayBadge(r.delay)}</div></div>
     ${info({ [r.baseline + " normal"]: mins(r.normal), "Extra delay": mins(r.delay), Distance: r.km + " km", Arrival: time(r.arrival), "Leave by": time(r.leave, true), "Estimated at": time(r.at) })}
-    <p class="sub">TomTom estimate · Route sections and nearby reports</p>
-    ${r.events.map((e) => "<p>" + esc(e.kind) + " · " + esc(e.road) + "</p>").join("") || "<small>" + (d.covered ? "No matches" : "Unavailable") + "</small>"}
+    ${routeFreshness(r)}
+    ${savedReports(r, d.covered)}
     ${r.alternatives.map((a) => '<p class="sub">Alternative · ' + mins(a.minutes) + " · " + a.km + " km</p>").join("")}
     ${button("view:" + i, "See on map", "plain", 1)}`
     }</section>`,
