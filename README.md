@@ -39,17 +39,30 @@ A missing fix, a tracker update older than 15 minutes or reported uncertainty gr
 1. In v1.1.1 or later, open **Near Me** as a Home Assistant administrator. Choose **Silent GPS refresh · Off** to turn it on, even if the current fix has expired. This preference applies to your account and the selected Mobile App device. Choose the same button again to disable it.
 2. Leave **Near Me proximity notifications** off. No notification action or API key changes are needed. Home and route alerts have separate settings.
 3. Keep the Companion App running in the background with location and push permissions. On iPhone, check **Settings → Privacy & Security → Location Services → Home Assistant → Always** and **Precise Location**. In the Companion App server settings, use **Privacy → Location Sent → Exact**.
-4. Check the **GPS** timestamp on Near Me. This is the latest tracker report, even if the phone stayed still and the coordinates are unchanged. When a fix expires, the visible view requests a new one from the selected phone. GPS searches and route checks in Near Me also request a fresh fix if needed. Home mode, hidden dashboards and scheduled proximity checks never initiate silent requests.
+4. If your iPhone uses a different address or port at home, [save your home Wi-Fi name](#use-the-internal-url-on-home-wi-fi) so the app can choose the correct URL.
+5. Check the **GPS** timestamp on Near Me. This is the latest tracker report, even if the phone stayed still and the coordinates are unchanged. When a fix expires, the visible view requests a new one from the selected phone. GPS searches and route checks in Near Me also request a fresh fix if needed. Home mode, hidden dashboards and scheduled proximity checks never initiate silent requests.
 
 The [Companion App location command](https://companion.home-assistant.io/docs/notifications/notification-commands/#request-location-updates) uses a silent push without an alert or sound. The integration limits attempts to one per 15 minutes across cards, including after restart. [Apple may delay or skip background notifications](https://developer.apple.com/documentation/usernotifications/pushing-background-updates-to-your-app).
 
 In v1.1.2, if the phone takes longer than 12 seconds, **Waiting for GPS** shows the request time in SAST. While waiting, the visible Near Me card checks the tracker in Home Assistant every five seconds. Those checks do not send extra pushes during the cooldown. Expired coordinates stay hidden. A fresh report brings the map back automatically, even several minutes later. Returning to a hidden Near Me tab also triggers a check. Repeat any interrupted destination search or route check once the fix arrives.
+
+#### Use the internal URL on home Wi-Fi
+
+On iPhone, the Companion App uses the saved Wi-Fi name (SSID) to recognise your home network. This matters even when both URLs use the same hostname. For example, your server might accept `https://ha.example.org:8123` at home and `https://ha.example.org` on mobile data. Use the addresses and ports that work for your own installation.
+
+1. Connect the iPhone to your trusted home Wi-Fi. In **Settings → Wi-Fi** on the iPhone, the name beside the checkmark is the SSID.
+2. In Home Assistant, go to **Settings → Companion App → your server**. On **Server Details**, tap the **rounded address under Internal URL**, then choose **Edit**. The Wi-Fi settings are inside this editor.
+3. Check the internal address and port. Under **Home network**, tap **Add new SSID**. Confirm the current Wi-Fi name or type it exactly, including spaces and capital letters. Add each trusted home network you use that can reach this address. Leave the working **External URL** unchanged.
+4. Tap **Save**. Reopen the editor to confirm the name is still listed. On home Wi-Fi, check for **Internal URL (Active)** on Server Details. If the app cannot read the Wi-Fi name in the background, check the [Always and Precise location permissions](https://companion.home-assistant.io/docs/getting_started/connection-security-level/).
+5. To test, leave the iPhone app in the background on Wi-Fi. Open **Near Me** on another device with silent refresh on and proximity alerts off. Once the fix expires, look for a new **GPS** time and the map returning without tapping **Retry**. The dashboard confirms recovery. To check which address handled the upload, use the iPhone logs below.
 
 #### If the iPhone GPS timestamp stays old
 
 Leave proximity notifications off. Keep the Companion App in the background and open **Near Me** on another device. Once the tracker report is over 15 minutes old and the cooldown has passed, note the request time. A Home Assistant restart can restore old coordinates with a new timestamp, so check for a report **after** the request.
 
 In the iPhone app, open **Settings → Companion App → Debugging → Export log files**. Check the main app log around that time. Keep the archive private because it may contain locations, network details and credentials.
+
+Match the `update_location` request marked `Push Notification` to its response using the task number. A `Launch` update can also restore the map when you open the app. If both URLs share a hostname, [iOS log redaction](https://github.com/home-assistant/iOS/blob/release/2026.12.0/2026.3418/Sources/Shared/Common/LogRedactionServerObserver.swift#L14-L16) can label that hostname `<external URL>` on either connection. Check the port on the upload URL when available. A dashboard timestamp or WebSocket connection alone cannot identify the upload URL.
 
 | What you see | What to check |
 | --- | --- |
