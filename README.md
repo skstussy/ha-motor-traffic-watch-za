@@ -4,11 +4,11 @@
 
 A South African commuting dashboard and background road monitor for Home Assistant. Save a journey, sample a busy interchange, and get a Companion notification when a disruption could affect your drive.
 
-[Near Me and route checks](#near-me-and-route-checks) · [Free TomTom setup](#set-up-tomtom-for-free) · [i-TRAFFIC key and cameras](#request-an-i-traffic-key-and-camera-permission) · [User manual](docs/guide.md) · [Providers and costs](docs/providers.md) · [Troubleshooting](docs/troubleshooting.md) · [MIT licence](LICENSE)
+[Dashboard and themes](#dashboard-and-themes) · [Near Me and route checks](#near-me-and-route-checks) · [Free TomTom setup](#set-up-tomtom-for-free) · [i-TRAFFIC key and cameras](#request-an-i-traffic-key-and-camera-permission) · [User manual](docs/guide.md) · [Providers and costs](docs/providers.md) · [Troubleshooting](docs/troubleshooting.md) · [MIT licence](LICENSE)
 
 ![Illustrative Cape Town overview](docs/overview.png)
 
-These are screenshots of the bundled card using clearly labelled test fixtures. The installed component has no demonstration feed. [Mobile](docs/mobile.png) · [Route cards](docs/routes.png) · [Usage in light mode](docs/usage.png)
+These are screenshots of the bundled card using clearly labelled test fixtures. The installed component has no demonstration feed. [Mobile](docs/mobile.png) · [Near Me](docs/near-me.png) · [Route cards](docs/routes.png) · [Usage in light mode](docs/usage.png)
 
 ## What works where
 
@@ -18,6 +18,40 @@ The map and route editor work without credentials. For live services supply your
 * See route estimates and sampled road speeds, nearby reports, departures and suggested alternatives. Select N1, N2, N3, N4, N7, N12, N14, N17, R21, R24, R59, M1, M2 or another road by name or map point.
 * Use schedules, quiet hours, persistent duplicate suppression and ten device triggers. Monitoring runs in Home Assistant with the browser closed.
 * Review hourly, weekday and daily travel estimates, incident frequency and manually recorded time lost. Statistics are opt-in.
+
+## Dashboard and themes
+
+**New in v1.2.0** · The card follows your selected Home Assistant theme by default. Update the integration, restart Home Assistant and reload each dashboard or Companion App frontend. Check the card footer for v1.2.0. Existing routes, schedules, API keys, GPS preferences and notification settings carry over.
+
+### Choose the appearance
+
+Edit the dashboard, open the card editor and choose **Theme**. **Home Assistant (default)** uses the active theme’s colours, fonts, borders, corner radius and shadows. Changing the HA theme updates the open card. Traffic colours retain their meanings. Turn on **Compact layout for wall tablets** to reduce spacing, gauges and the overview map height. The full Live Traffic map stays available.
+
+| Editor choice | YAML value for `theme` | Appearance |
+| --- | --- | --- |
+| Home Assistant (default) | `auto` or omit | Follows Home Assistant, including existing Auto cards |
+| Midnight | `midnight` | Original navy palette. Existing `dark` cards keep this look. |
+| Light | `light` | Original light palette |
+| Dark | `charcoal` | Neutral dark grey |
+
+For a card pinned to an older palette, choose **Home Assistant (default)** and save to follow your dashboard again. YAML is optional. This example uses the compact layout with the default theme.
+
+```yaml
+type: custom:motor-traffic-watch-za
+theme: auto
+compact: true
+tab: Overview
+home: true
+tiles: true
+```
+
+### Read the dashboard
+
+- **Overview** shows monitoring status and time since the last Home check. The footer gives the last successful provider request in SAST. Tap **Active routes** for routes with estimates, then **Show all routes** to include inactive schedules. Delay badges show extra minutes against the route baseline.
+- **Incidents** counts individual reports. With TomTom coverage, **Certain closures** and **Probable closures** count distinct affected sections by confidence. Tap either tile to filter the reports. Expand a report for its details or choose **Show on map**. [How the sensor counts closures](#how-are-active-road-closures-counted)
+- On narrow cards, use **Overview**, **Map**, **Routes**, **Incidents** and **More**. **Map** opens Live Traffic and **Routes** opens My Routes. **More** contains Statistics, Settings and Cameras when camera access is enabled. On wide cards these views have their own tabs. A saved Cameras opening tab falls back to Overview while camera access is off.
+- Open **Layers** on either map to show or hide incident types and the radius. Home also offers saved routes, watched roads and authorised cameras. These choices affect the map only. With tiles enabled, **Map style** offers Follow card, Light or Dark. The dark style recolours the same OpenStreetMap tiles while keeping traffic overlays and attribution intact.
+- Numbered circles group nearby reports at the current zoom, including visible saved-route hazards. Tap to zoom in. Reports sharing a point or still grouped at maximum zoom open in a scrollable list. Use **Recenter** for Home or **Centre on me** for the latest displayed phone fix. In a route preview, numbers instead identify **On this route** entries.
 
 ## Near Me and route checks
 
@@ -30,9 +64,11 @@ The map and route editor work without credentials. For live services supply your
 3. Open **Settings → Devices & services → Motor Traffic Watch ZA → Configure**. Select TomTom or authorised i-TRAFFIC incident reports. Choose **Near Me · Companion App GPS tracker**, set **Near Me radius** from 1 to 45 km (default 5 km) and save. Leave the tracker empty to keep Near Me off.
 4. Select **Near Me** on the card. The blue marker shows the phone. Check the GPS and traffic timestamps, accuracy, radius and incident list. Distances are straight-line estimates to the closest point on each reported road segment. Select **Home** to return.
 
+Use **View radius** in Near Me to temporarily show reports within 1–45 km, nearest first. Close a route preview or clear a destination to change the radius. Choose **Default** or switch back to Home to reset the view. This leaves the configured proximity alert radius and Home monitoring unchanged. A wider area can use an additional provider request or require waiting for coverage. If a smaller radius needs better accuracy, choose **Use configured radius** to recover.
+
 Each card starts in Home mode and switches independently. Authorised cards share the same selected phone. Near Me requires read access to both the integration and the tracker. Its results are separate from home sensors, saved routes, cameras, history and alerts.
 
-A missing fix, a tracker update older than 15 minutes or reported uncertainty greater than half the radius or 1 km (whichever is smaller) pauses phone-based results. The card never silently substitutes the home location.
+Near Me pauses if the fix is missing or the last tracker report is over 15 minutes old. Reported uncertainty must be within 1 km and within half of both the configured radius and the displayed radius. The card never silently substitutes the home location.
 
 ### Refresh GPS without traffic alerts
 
@@ -44,7 +80,7 @@ A missing fix, a tracker update older than 15 minutes or reported uncertainty gr
 
 The [Companion App location command](https://companion.home-assistant.io/docs/notifications/notification-commands/#request-location-updates) uses a silent push without an alert or sound. The integration limits attempts to one per 15 minutes across cards, including after restart. [Apple may delay or skip background notifications](https://developer.apple.com/documentation/usernotifications/pushing-background-updates-to-your-app).
 
-In v1.1.2, if the phone takes longer than 12 seconds, **Waiting for GPS** shows the request time in SAST. While waiting, the visible Near Me card checks the tracker in Home Assistant every five seconds. Those checks do not send extra pushes during the cooldown. Expired coordinates stay hidden. A fresh report brings the map back automatically, even several minutes later. Returning to a hidden Near Me tab also triggers a check. Repeat any interrupted destination search or route check once the fix arrives.
+In v1.1.2 and later, if the phone takes longer than 12 seconds, **Waiting for GPS** shows the request time in SAST. While waiting, the visible Near Me card checks the tracker in Home Assistant every five seconds. Those checks do not send extra pushes during the cooldown. Expired coordinates stay hidden. A fresh report brings the map back automatically, even several minutes later. Returning to a hidden Near Me tab also triggers a check. Repeat any interrupted destination search or route check once the fix arrives.
 
 #### Use the internal URL on home Wi-Fi
 
@@ -75,10 +111,12 @@ Open the configured Home Assistant HTTPS address in Safari on the affected Wi-Fi
 
 ### Check a destination
 
-1. As an administrator, open **Home → Live Traffic** or **Near Me**. Choose **Home** or **Companion GPS** in **From**. GPS appears after a tracker is configured.
+1. As an administrator, open **Home → Live Traffic** (**Map** on a narrow card) or **Near Me**. Choose **Home** or **Companion GPS** in **From**. GPS appears after a tracker is configured.
 2. Search for a South African address or place and choose a result. You can also tap the map or enter `latitude, longitude` to skip the search request. Text search uses TomTom Search. Route checks need TomTom Routing even when the radius uses i-TRAFFIC.
 3. Select **Check route**. Review distance, travel time, arrival and delay. The map marks the start and destination with A and B. Numbered markers and red segments match **On this route**. Select an issue to zoom to it.
 4. **Recheck** requests the route again, using the latest available phone fix when applicable. Identical requests can reuse the route cache for the configured routes interval. **Close route** returns to the map. Checking a route does not save a commute or create notifications.
+
+**Save a favourite** · Choose a search result, coordinates or a map point and tap **Save favourite**. Give it a name. Tap the saved name below the search box to reuse it from Home or GPS. Select it and tap **Remove favourite** to delete it. Only the name and destination coordinates are saved, in this browser’s local storage for the current Home Assistant account and site. The starting location is never saved with it. Favourites do not sync across devices or server addresses. Clearing site data removes them. Avoid saving private places on shared devices. Choose **Route here** in Home for a scheduled, shared route.
 
 The preview uses [TomTom traffic sections](https://docs.tomtom.com/routing-api/documentation/tomtom-maps/v1/calculate-route) on the primary route, including portions beyond the monitoring radius. It excludes parallel roads, alternatives and closures the calculated route avoids. Issues can include congestion, roadworks, closures or other hazards. Distances from the start follow the route geometry. An empty list means TomTom supplied no traffic sections. Check the timestamp before relying on a snapshot.
 
@@ -91,7 +129,7 @@ Home Assistant checks the phone every minute outside quiet hours when proximity 
 ### Privacy, coverage and request limits
 
 - With alerts off, Near Me normally checks every 30 seconds while the view is open. Selecting a destination or viewing a route pauses automatic updates to that view. Phone position updates can lag behind movement.
-- When the full phone radius lies inside home coverage, Near Me reuses the available home feed. Otherwise TomTom receives a search area around the phone, with up to 5 km of extra coverage for movement. Only reports inside the selected radius are shown. New areas are normally requested at most once every five minutes. Travelling beyond coverage can temporarily pause results. Cached reports follow the incident interval. i-TRAFFIC uses one agency feed filtered separately for each location.
+- When the full phone radius lies inside home coverage, Near Me reuses the available home feed. Otherwise TomTom receives a search area around the phone, with up to 5 km of extra coverage for movement. When proximity alerts are enabled, a new area also covers the configured alert radius even if the view is smaller. Only reports inside the selected radius are shown. New areas are normally requested at most once every five minutes. Travelling beyond coverage can temporarily pause results. Cached reports follow the incident interval. i-TRAFFIC uses one agency feed filtered separately for each location.
 - Both modes share provider limits. Near Me reserves estimated remaining scheduled home incident calls for the month before making an extra TomTom request. Provider outages, backoff and account limits can still affect both modes.
 - Phone coordinates are processed in memory and excluded from this integration's stored history. Home Assistant may keep its own tracker history. Using **Companion GPS** for a search or route sends that starting location to TomTom. Public map tiles reveal the viewed area to OpenStreetMap. Disable public tiles in the card editor to avoid those requests.
 
@@ -99,7 +137,7 @@ Home Assistant checks the phone every minute outside quiet hours when proximity 
 
 Use Home Assistant Core 2026.4 or later with the frontend enabled. The local smoke test targets Core 2026.12.2. Back up your configuration before upgrading.
 
-1. Extract [ha-motor-traffic-watch-za-v1.1.2.zip](https://github.com/skstussy/ha-motor-traffic-watch-za/releases/download/v1.1.2/ha-motor-traffic-watch-za-v1.1.2.zip) into your Home Assistant configuration directory. You should have `/config/custom_components/motor_traffic_watch_za/manifest.json`. Restart Home Assistant.
+1. Extract the installation ZIP (for example, `ha-motor-traffic-watch-za-v1.2.0.zip`) from [GitHub Releases](https://github.com/skstussy/ha-motor-traffic-watch-za/releases) or your local build into your Home Assistant configuration directory. You should have `/config/custom_components/motor_traffic_watch_za/manifest.json`. Restart Home Assistant.
 2. Follow [Set up TomTom for free](#set-up-tomtom-for-free) to configure the integration and add the card.
 
 ### HACS custom repository
@@ -169,7 +207,7 @@ Saving the form checks the settings. Each API checks the key on its first reques
 
 Version 1.0.0 counted every current road closure report within the configured radius. TomTom can report opposite directions under different IDs. A high count can also include closures marked **probable**. The confidence label reflects the provider’s assessment.
 
-Starting with v1.0.1, **Active road closures** and the overview tile count estimated affected sections. Each refresh counts repeated IDs from the same provider once. TomTom reports with different IDs can share a section when both endpoint names match in either order, route numbers agree where supplied, and the mapped paths match within 120 metres at their ends and sampled points. Separate nearby roads can still be difficult to distinguish. Reports without enough information stay separate.
+Starting with v1.0.1, **Active road closures** counts estimated affected sections. In v1.2.0 the TomTom overview always splits certain and probable sections into separate tiles. Each refresh counts repeated IDs from the same provider once. TomTom reports with different IDs can share a section when both endpoint names match in either order, route numbers agree where supplied, and the mapped paths match within 120 metres at their ends and sampled points. Separate nearby roads can still be difficult to distinguish. Reports without enough information stay separate.
 
 #### Count only certain closures
 
@@ -177,7 +215,7 @@ Starting with v1.0.1, **Active road closures** and the overview tile count estim
 2. With TomTom as your incident provider, turn on **Count only certain closures (TomTom)** and save. The default is off.
 3. Open **Overview**. The **Certain closures** tile matches the **Active road closures** sensor. The **Probable closures** tile shows the remaining sections marked probable. Select either tile to inspect its reports under **Incidents**. Expand an individual report to see its original verification.
 
-When the switch is off, **All closures** includes probable sections and sections with other or missing confidence values. The probable tile is a subset of that total. Each section gets one classification. If opposite directions are marked certain and probable, the section counts once as certain. A section with no certain reports and at least one probable report counts once as probable. Other sections appear under **Other closures** when present.
+When the switch is off, the **Active road closures** sensor includes certain, probable and other sections, including missing confidence values. See **Incidents → Road closure** for the total and all underlying reports. Neither tile changes when you toggle the sensor setting. Each section gets one classification. If opposite directions are marked certain and probable, the section counts once as certain. A section with no certain reports and at least one probable report counts once as probable. Other sections appear under **Other closures** when present.
 
 The sensor attributes include `counted_sections`, `sections` (all), `certain_sections`, `probable_sections`, `other_sections` and `certain_only`. Compare them with `reports`, `repeated_ids`, `additional_reports`, `probable_reports`, `certain_reports` and `radius_km`. The switch leaves maps, alerts, history and i-TRAFFIC agency counts unchanged. An unavailable feed gives an unavailable sensor.
 
@@ -195,7 +233,7 @@ The sensor attributes include `counted_sections`, `sections` (all), `certain_sec
 >
 > How can I apply for an i-TRAFFIC developer key for GetCameras? I would also like written permission to retrieve and display camera snapshots for [roads and region] on a private Home Assistant dashboard for [intended viewers].
 >
-> I use Motor Traffic Watch ZA v1.1.2. My server would check the camera directory every 20 minutes, even when the dashboard is closed, and filter the results locally. It would fetch still images on request and refresh favourites and previously viewed images while the Cameras tab is open. The integration caches images in memory for three minutes. I do not intend to record video or republish images publicly.
+> I use Motor Traffic Watch ZA v1.2.0. My server would check the camera directory every 20 minutes, even when the dashboard is closed, and filter the results locally. It would fetch still images on request and refresh favourites and previously viewed images while the Cameras tab is open. The integration caches images in memory for three minutes. I do not intend to record video or republish images publicly.
 >
 > Could you confirm which cameras, viewers and uses are permitted, and any fees, attribution, refresh, caching or expiry conditions? Please send the application steps or forward this enquiry to the team responsible for API access and camera licensing. Thank you.
 

@@ -10,12 +10,12 @@ For an initial check without a key, choose **none** for incidents. Look for the 
 
 ## Overview and Live Traffic
 
-The header shows the last coordinator check in SAST. The footer shows the last successful monitoring request. The route card shows when the journey estimate was made. A green monitoring badge indicates the report request succeeded. Read the colour of a sampled line for its condition. Other streets may have no observations.
+The Home header shows time since the last coordinator check. Hover over the update time for the SAST timestamp. [Dashboard and themes](../README.md#dashboard-and-themes) explains the layout, map controls and closure tiles. The footer shows the last successful monitoring request. The route card shows when the journey estimate was made. A green monitoring badge indicates the report request succeeded. Read the colour of a sampled line for its condition. Other streets may have no observations.
 
-1. Open **Live Traffic**. Search for a road, suburb, municipality or destination, then choose a result. TomTom searches South Africa with a bias towards home. Alternatively enter decimal coordinates such as `-33.925, 18.424` or tap the map. Use a minus sign for southern latitudes.
-2. Choose **Route here** or **Watch segment**. To plan a return trip, put the selected coordinates in **From** and enter **Home** in **To**. Use two coordinate pairs for a journey between other locations.
-3. Drag, pinch or use + and − to zoom. **Recenter** restores the home area. Hide or show routes, road samples, incidents, cameras and radius separately. Tap a marker or line for details. **Full** opens fullscreen on supported browsers. Exit with the browser control, Escape or the fallback Close button.
-4. The card editor sets the opening tab, theme, home marker and public tile visibility independently for each card. Hiding the marker leaves the radius centred on home. The marker setting is cosmetic.
+1. Open **Live Traffic** (**Map** on a narrow card). Search for a road, suburb, municipality or destination, then choose a result. TomTom searches South Africa with a bias towards home. Alternatively enter decimal coordinates such as `-33.925, 18.424` or tap the map. Use a minus sign for southern latitudes.
+2. Choose **Route here** or **Watch segment**. For a shortcut stored only in this browser, choose **Save favourite**. Select a shortcut and choose **Remove favourite** to delete it. To plan a return trip, put the selected coordinates in **From** and enter **Home** in **To**. Use two coordinate pairs for a journey between other locations.
+3. Drag, pinch or use + and − to zoom. **Recenter** restores the home area. Open **Layers** to toggle routes, road samples, incident types, permitted cameras and radius separately. Tap numbered clusters to zoom or view overlapping reports. Tap a marker or line for details. **Full** opens fullscreen on supported browsers. Exit with the browser control, Escape or the fallback Close button.
+4. The card editor sets the opening tab, theme, compact layout, home marker and public tile visibility independently for each card. Hiding the marker leaves the radius centred on home. The marker setting is cosmetic.
 
 | Colour | Condition | Travel time relative to free flow |
 | --- | --- | --- |

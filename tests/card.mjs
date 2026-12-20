@@ -10,6 +10,7 @@ try {
   const page = await browser.newPage({
     viewport: { width: 1170, height: 1170 },
     deviceScaleFactor: 1,
+    reducedMotion: "reduce",
   });
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.stack || e.message));
@@ -17,7 +18,7 @@ try {
     r.fulfill({
       contentType: "text/html",
       headers: { "Referrer-Policy": "no-referrer" },
-      body: '<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#071224;padding:10px;font:14px system-ui;color:#c0d4ed}aside{text-align:center;padding:4px 0 12px;font-weight:700;letter-spacing:2px}</style><aside>ILLUSTRATIVE TEST DATA · NO LIVE FEED</aside><motor-traffic-watch-za></motor-traffic-watch-za>',
+      body: '<!doctype html><meta charset="utf-8"><style>body{--primary-background-color:#111;--ha-card-background:#1c1c1c;--primary-text-color:#e1e1e1;--secondary-text-color:#b2b2b2;--primary-color:#009ac7;--ha-card-border-radius:0px;--ha-card-border-color:#353535;margin:0;background:#111;padding:10px;font:14px system-ui;color:#c0d4ed}aside{text-align:center;padding:4px 0 12px;font-weight:700;letter-spacing:2px}</style><aside>ILLUSTRATIVE TEST DATA · NO LIVE FEED</aside><motor-traffic-watch-za></motor-traffic-watch-za>',
     }),
   );
   await page.goto("http://localhost:7824/dashboard/overview?private=test");
@@ -173,7 +174,16 @@ try {
         roads: { N1: 4, N2: 3 },
       },
       history: true,
-      version: "1.1.1",
+      version: "1.2.0",
+      camera_access: true,
+      closures: {
+        sections: 0,
+        certain_sections: 0,
+        probable_sections: 0,
+        repeated_ids: 0,
+        additional_reports: 0,
+        reports: 0,
+      },
       near_enabled: true,
       gps_refresh: false,
       usage: ["Routing", "Incidents", "Flow", "Search"].map((name, i) => ({
@@ -185,8 +195,11 @@ try {
       })),
     });
     const c = (window.card = document.querySelector("motor-traffic-watch-za"));
-    c.setConfig({ tiles: shots, theme: "dark" });
+    c.setConfig({ tiles: shots });
+    window.loading = !!c.main.querySelector(".skeleton");
     c.hass = {
+      user: { id: "test-user" },
+      themes: { darkMode: true },
       callWS: async (msg) => {
         window.last = msg;
         if (msg.action === "set_gps_refresh") {
@@ -208,13 +221,14 @@ try {
           if (window.noGps) throw Error("GPS is older than 15 minutes");
           return {
             center: [-33.943, 18.505],
-            radius: 5,
+            radius: msg.item.radius ?? 5,
+            configured_radius: 5,
             updated: now,
             accuracy: 22,
             checked: now,
             last: now,
             provider: "tomtom",
-            notifications: true,
+            notifications: !window.previewAlertsOff,
             covered: true,
             events: [{ ...data.events[0], point: [-33.922, 18.507], km: 2.3 }],
             closures: {
@@ -256,20 +270,113 @@ try {
   page.setDefaultTimeout(5000);
   const click = (key) =>
     page
-      .locator('[data-do="' + key + '"]')
+      .locator('[data-do="' + key + '"]:visible')
       .first()
       .click();
   const snap = async (name) => {
-    if (shots) {
+    if (shots || process.env.SCREENSHOTS === name) {
       await page.waitForTimeout(1100);
       await page.screenshot({ path: "docs/" + name + ".png", fullPage: true });
     }
   };
   await page.locator("nav").waitFor();
+  assert.equal(await page.evaluate(() => window.loading), true);
+  const style = (selector, key) =>
+    page
+      .locator(selector)
+      .first()
+      .evaluate((el, k) => getComputedStyle(el)[k], key);
+  assert.equal(await style("main", "backgroundColor"), "rgb(17, 17, 17)");
+  assert.equal(await style(".box", "backgroundColor"), "rgb(28, 28, 28)");
+  assert.equal(await style(".box", "borderRadius"), "0px");
+  assert.equal(await style("main", "color"), "rgb(225, 225, 225)");
+  assert.equal(await page.locator("nav button:visible").count(), 7);
   await snap("overview");
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const editor = card.constructor.getConfigElement();
+      editor.setConfig({
+        tab: "My Routes",
+        theme: "dark",
+        home: false,
+        tiles: false,
+      });
+      const theme = editor.querySelector("[name=theme]");
+      const original = theme.value;
+      const compact = editor.querySelector("[name=compact]");
+      let saved;
+      editor.addEventListener(
+        "config-changed",
+        (e) => (saved = e.detail.config),
+      );
+      theme.value = "auto";
+      theme.dispatchEvent(new Event("change", { bubbles: true }));
+      document.body.append(editor);
+      compact.click();
+      editor.remove();
+      return [original, saved];
+    }),
+    [
+      "midnight",
+      {
+        theme: "auto",
+        compact: true,
+        home: false,
+        tiles: false,
+        tab: "My Routes",
+      },
+    ],
+  );
+  await page.evaluate(() => {
+    document.body.style.setProperty("--ha-card-border-radius", "21px");
+    document.body.style.setProperty("--ha-card-background", "#352830");
+    card.hass = { ...card._h, themes: { darkMode: false } };
+  });
+  assert.equal(await style(".box", "borderRadius"), "21px");
+  assert.equal(await style(".box", "backgroundColor"), "rgb(53, 40, 48)");
+  assert.equal(await page.evaluate(() => card.hasAttribute("dark-map")), false);
+  await page.evaluate(() => {
+    document.body.style.removeProperty("--ha-card-border-radius");
+    document.body.style.removeProperty("--ha-card-background");
+    card.hass = { ...card._h, themes: { darkMode: true } };
+    card.setConfig({ compact: true, theme: "charcoal", tiles: false });
+  });
+  assert.equal(await style("main", "backgroundColor"), "rgb(18, 19, 21)");
+  assert.equal(await style("main", "paddingTop"), "9px");
+  await page.evaluate(() => card.setConfig({ theme: "dark", tiles: false }));
+  assert.equal(await page.evaluate(() => card.dataset.theme), "midnight");
+  await page.evaluate(() => card.setConfig({ tiles: false }));
+  await click("tab:2:active");
+  await page.getByText("+9 min").waitFor();
+  await click("tab:2");
+  await click("tab:0");
   await click("tab:1");
   await page.locator("[name=query]").fill("-33.92,18.48");
   await page.locator("#search button").click();
+  await click("favourite");
+  await page.locator("#place input").fill("My <test> destination");
+  await page.locator("#place button.primary").click();
+  await page
+    .getByText("My <test> destination", { exact: true })
+    .first()
+    .waitFor();
+  await click("cleartrip");
+  await page.evaluate(() =>
+    card.setConfig({ tab: "Live Traffic", tiles: false }),
+  );
+  await page.evaluate(() => {
+    card.hass = { ...card._h, user: { id: "another-user" } };
+  });
+  await click("tab:1");
+  assert.equal(await page.locator(".place").count(), 0);
+  await page.evaluate(() => {
+    card.hass = { ...card._h, user: { id: "test-user" } };
+  });
+  await click("tab:1");
+  await click("place:0");
+  assert.deepEqual(await page.evaluate(() => card.selected), [-33.92, 18.48]);
+  await click("favourite");
+  assert.equal(await page.locator(".place").count(), 0);
   await click("route:here");
   await page.locator("[name=name]").fill("School");
   await page.locator("#route button.primary").click();
@@ -289,7 +396,10 @@ try {
     window.card.setConfig({ tab: "Settings", theme: "light", tiles: false });
   });
   await snap("usage");
+  assert.equal(await page.locator("nav button:visible").count(), 5);
+  assert.equal(await style("main", "color"), "rgb(16, 35, 65)");
   for (const i of [1, 2, 3, 4, 5, 6, 0]) {
+    if (i >= 4) await click("more");
     await click("tab:" + i);
     assert.equal(
       await page.evaluate(
@@ -301,9 +411,18 @@ try {
   }
   await page.evaluate((shots) => {
     data.routes.pop();
-    card.setConfig({ theme: "dark", tiles: shots });
+    data.camera_access = false;
+    card.data.camera_access = false;
+    card.setConfig({ tiles: shots });
   }, shots);
   if (shots) await snap("mobile");
+  if (shots) await page.evaluate(() => card.setConfig({ tiles: false }));
+  await click("more");
+  assert.equal(
+    await page.locator('[data-do="tab:4"], [data-layer="cameras"]').count(),
+    0,
+  );
+  await click("more");
   await page.evaluate(() => {
     data.checked += 60;
     data.closures = {
@@ -336,10 +455,10 @@ try {
   const metric = (name) => page.locator('[data-do="tab:3:' + name + '"]');
   const metricCount = (name) => metric(name).locator("b").innerText();
   const category = page.locator("[name=filter]");
-  assert.equal(await metricCount("closures"), "2");
+  assert.equal(await metricCount("closures"), "1");
   assert.equal(await metricCount("probable"), "1");
-  assert.match(await metric("closures").innerText(), /All closures/);
-  for (const width of [390, 820, 880, 1170]) {
+  assert.match(await metric("closures").innerText(), /Certain closures/);
+  for (const width of [320, 375, 390, 820, 880, 990, 1170]) {
     await page.setViewportSize({ width, height: 900 });
     assert.equal(
       await page
@@ -354,9 +473,34 @@ try {
     );
   }
   await page.setViewportSize({ width: 390, height: 900 });
+  await click("tab:1");
+  await click("layers");
+  const closures = page.locator('[data-kind="Road closure"]');
+  await closures.uncheck();
+  assert.equal(await page.locator(".cluster").count(), 0);
+  await closures.check();
+  const cluster = page.locator(".cluster").first();
+  assert.equal(await cluster.innerText(), "4");
+  await cluster.click();
+  await page.locator(".leaflet-popup-content").waitFor();
+  await page.evaluate(() => {
+    card.map.closePopup();
+    data.events.at(-1).point = [-33.895, 18.507];
+    card.draw();
+  });
+  const initialZoom = await page.evaluate(() => card.map.getZoom());
+  await cluster.click();
+  assert.ok((await page.evaluate(() => card.map.getZoom())) > initialZoom);
+  await page.locator('[data-layer="events"]').uncheck();
+  assert.equal(await page.locator(".cluster,.incident").count(), 0);
+  await page.locator('[data-layer="events"]').check();
+  await click("layers");
+  await click("tab:0");
   await click("tab:3:closures");
-  assert.equal(await category.inputValue(), "Road closure");
+  assert.equal(await category.inputValue(), "Certain closures");
   await page.getByText(/2 closed road sections .* 3 closure reports/).waitFor();
+  assert.equal(await page.locator("details").count(), 2);
+  await category.selectOption({ label: "Road closure" });
   assert.equal(await page.locator("details").count(), 3);
   await click("tab:0");
   await page.evaluate(() => {
@@ -399,11 +543,25 @@ try {
   assert.equal(await metricCount("probable"), "1");
   await click("tab:3");
   assert.equal(await category.inputValue(), "All");
+  const nearShot = shots || process.env.SCREENSHOTS === "near-me";
+  if (nearShot)
+    await page.evaluate(() => {
+      card.config.tiles = true;
+      window.previewAlertsOff = true;
+    });
   await click("mode:near");
-  await page.getByText("Proximity alerts on").waitFor();
+  await page
+    .getByText(nearShot ? "Proximity alerts off" : /Proximity alerts on/)
+    .waitFor();
   await page.getByText("Silent GPS refresh · Off").waitFor();
   assert.equal(await page.locator("details").count(), 1);
   assert.equal(await page.locator("[name=origin]").inputValue(), "gps");
+  await snap("near-me");
+  if (nearShot)
+    await page.evaluate(() => {
+      card.config.tiles = false;
+      window.previewAlertsOff = false;
+    });
   const checkLayout = async () => {
     assert.equal(
       await page.evaluate(
@@ -415,6 +573,13 @@ try {
   };
   await checkLayout();
   assert.equal(await page.locator(".pin").count(), 2);
+  await page.locator("[name=radius]").selectOption("8");
+  await page.getByText("Incidents · 8 km").waitFor();
+  assert.equal(await page.evaluate(() => window.last.item.radius), 8);
+  await page.getByText("Proximity alerts on · 5 km").waitFor();
+  await page.locator("[name=radius]").selectOption("");
+  await page.getByText("Incidents · 5 km").waitFor();
+  await click("fit");
   const lookup = async (origin) => {
     await page.locator("[name=origin]").selectOption(origin);
     await page.locator("[name=query]").fill("Airport");
@@ -470,6 +635,27 @@ try {
   await click("mode:home");
   assert.equal(await page.locator('[data-do="gps-refresh"]').count(), 0);
   await page.locator('[data-do="tab:3:probable"]').waitFor();
+  await page.evaluate(() => {
+    data.provider = "itraffic";
+    data.checked += 60;
+    return card.read();
+  });
+  assert.equal(await page.locator(".metrics button").count(), 3);
+  assert.match(await metric("closures").innerText(), /Road closures/);
+  await click("tab:3:closures");
+  assert.equal(await category.inputValue(), "Road closure");
+  await click("tab:0");
+  await page.evaluate(() => {
+    data.provider = "tomtom";
+    data.events = Array.from({ length: 142 }, (_, i) => ({
+      ...data.events[0],
+      id: "d" + i,
+      point: [-33.94 + i * 0.00001, 18.508],
+    }));
+    data.checked += 60;
+    return card.read();
+  });
+  assert.equal(await page.locator(".cluster").innerText(), "142");
   // Exercise actual browser headers with HA's normal no-referrer policy.
   // Simulate OSM locally, including its image-format block response.
   const tileRequests = [];
@@ -495,6 +681,12 @@ try {
     assert.equal(headers.cookie, undefined);
   }
   assert.equal(await page.locator(".maperr").count(), 0);
+  await click("layers");
+  await page.locator("[name=mapStyle]").selectOption("light");
+  assert.equal(await style(".leaflet-tile-pane", "filter"), "none");
+  await page.locator("[name=mapStyle]").selectOption("dark");
+  assert.match(await style(".leaflet-tile-pane", "filter"), /invert/);
+  assert.equal(await style(".leaflet-marker-pane", "filter"), "none");
   tileStatus = 403;
   await setTiles(true);
   await page.getByText(/OpenStreetMap declined map tiles/).waitFor();
@@ -518,7 +710,7 @@ try {
   await page.getByText(/Traffic unavailable/).waitFor();
   assert.deepEqual(errors, []);
   console.log(
-    "Card passed · GPS, proximity, route checks, closure counts and filters, tabs, forms, map, tile referrer and 403 fallback, mobile overflow, offline",
+    "Card passed · HA theme, compact layout, GPS, radius, favourites, routes, closure filters, navigation, clusters, layers, tile referrer and 403 fallback, mobile layout, offline",
   );
 } finally {
   await browser.close();

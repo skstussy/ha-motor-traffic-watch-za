@@ -81,9 +81,13 @@ async def command(hass, connection, msg):
             c.near.set_refresh(connection.user.id, item["enabled"])
             result = {"gps_refresh": c.near.refresh_enabled(connection.user.id)}
         elif action == "near":
+            radius = item.get("radius", c.cfg["near_radius"])
+            if type(radius) is not int or not 1 <= radius <= 45:
+                connection.send_error(mid, "invalid", "Choose a radius from 1 to 45 km.")
+                return
             if viewer:
                 await c.near.view_fix(viewer)
-            result = await c.near.snapshot()
+            result = await c.near.snapshot(radius)
         elif action == "check_route":
             origin = item["origin"]
             if origin not in ("home", "gps"):

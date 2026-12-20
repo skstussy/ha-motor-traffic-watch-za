@@ -102,6 +102,26 @@ def test_refresh_requires_selected_device_and_viewer():
     asyncio.run(run())
 
 
+def test_temporary_radius_preserves_phone_accuracy_and_alert_coverage():
+    async def run():
+        view, state = phone_view()
+        state.last_updated = datetime.now(SAST)
+        state.attributes["gps_accuracy"] = 650
+        view.cfg.update(near_alerts=True, near_radius=15, incidents="tomtom")
+        view.c.home = [-33.6, 18.42]
+        view.c.client.success = {}
+        view.tom.nearby = AsyncMock(return_value=[])
+        with pytest.raises(Unavailable, match="too low"):
+            await view.snapshot(1)
+        view.tom.nearby.assert_not_awaited()
+        await view.reports(HOME, 2, 1000)
+        await view.reports(HOME, 15, 1010)
+        view.tom.nearby.assert_awaited_once_with(HOME, 20)
+        view.c.hass.services.async_call.assert_not_called()
+
+    asyncio.run(run())
+
+
 def test_concurrent_stale_views_request_one_silent_update():
     async def run():
         view, state = phone_view()

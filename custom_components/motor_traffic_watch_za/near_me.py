@@ -186,7 +186,10 @@ class NearMe:
             raise Unavailable(
                 "Outside the last traffic area. Waiting for the next 5-minute check."
             )
-        outer = min(45, radius + 5)
+        # A small temporary view must not shrink coverage for scheduled alerts
+        # while the area request cooldown is active.
+        coverage = max(radius, self.cfg["near_radius"]) if self.cfg["near_alerts"] else radius
+        outer = min(45, coverage + 5)
         self.next_area = ts + MIN_AREA_INTERVAL
         try:
             events = await self.tom.nearby(pos, outer)
@@ -199,11 +202,16 @@ class NearMe:
         self.area = (pos, outer, at, events)
         return events, at
 
-    async def snapshot(self):
+    async def snapshot(self, radius=None):
+        """Override the display radius for one request without changing alerts."""
         async with self.lock:
             pos, updated, accuracy = self.fix()
             ts = datetime.now(SAST).timestamp()
-            radius = self.cfg["near_radius"]
+            configured = self.cfg["near_radius"]
+            if radius is None:
+                radius = configured
+            if accuracy > radius * 500:
+                raise Unavailable("GPS accuracy is too low for this radius. Try a wider view.")
             events, at = await self.reports(pos, radius, ts)
             # The tracker may have moved or become unavailable during a request.
             if pos != self.fix()[0]:
@@ -220,6 +228,7 @@ class NearMe:
                 updated=updated,
                 accuracy=accuracy,
                 radius=radius,
+                configured_radius=configured,
                 events=selected,
                 covered=True,
                 closures=closures,

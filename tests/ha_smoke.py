@@ -258,6 +258,13 @@ async def run(path):
         assert near["center"] == line[1] and near["radius"] == 3
         assert near["events"][0]["km"] == 0
         assert near["closures"]["sections"] == 1
+        for invalid in (True, "10", 0, 46, 2.5):
+            await command.__wrapped__(hass, conn, dict(near_msg, item={"radius": invalid}))
+            assert conn.send_error.call_args.args[1] == "invalid"
+        await command.__wrapped__(hass, conn, dict(near_msg, item={"radius": 1}))
+        custom = conn.send_result.call_args.args[1]
+        assert custom["radius"] == 1 and custom["configured_radius"] == 3
+        assert (await c.near.snapshot())["radius"] == c.cfg["near_radius"] == 3
         assert c.data == home_payload and "center" not in c.data
         n = len(sent)
         await c.near.notify()
