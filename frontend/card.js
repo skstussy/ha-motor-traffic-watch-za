@@ -155,6 +155,10 @@ const badge = (s, c = tint(s)) =>
   esc(s) +
   "</span>";
 const mins = (v) => (v == null ? "—" : Math.round(v * 10) / 10 + " min");
+const sectionDelay = (v) => {
+  if (!Number.isFinite(v) || v < 0) return "Delay unavailable";
+  return v === 0 ? "No delay" : "+" + mins(v) + " delay";
+};
 const button = (a, label, cl = "", i = -1) =>
   '<button type="button" data-do="' +
   esc(a) +
@@ -1330,7 +1334,10 @@ class TrafficCard extends HTMLElement {
     if (!this.nearMode && this.layers.routes)
       for (const r of d.routes)
         for (const h of r.hazards || [])
-          add(h, esc(h.kind) + " · " + mins(h.delay) + " · TomTom Routing");
+          add(
+            h,
+            esc(h.kind) + " · " + sectionDelay(h.delay) + " · TomTom Routing",
+          );
     for (const { items } of clusters) {
       const first = items[0],
         count = items.length;
@@ -1426,7 +1433,7 @@ class TrafficCard extends HTMLElement {
         esc(this.destName || "Destination"),
       );
       trip.hazards.forEach((h, i) => {
-        const text = esc(h.kind) + " · " + h.start_km + " km from start";
+        const text = `${esc(h.kind)} · ${esc(h.start_km)} km from start<br><strong>${sectionDelay(h.delay)}</strong>`;
         L.polyline(h.line, { color: "#d93845", weight: 8 })
           .bindPopup(text)
           .addTo(group);

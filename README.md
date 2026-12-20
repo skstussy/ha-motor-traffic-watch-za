@@ -21,7 +21,9 @@ The map and route editor work without credentials. For live services supply your
 
 ## Dashboard and themes
 
-**New in v1.2.1** · Route checks now [show nearby closures the suggested route avoids](#nearby-road-closures). The card follows your selected Home Assistant theme by default. Update the integration, restart Home Assistant and reload each dashboard or Companion App frontend. Check the card footer for v1.2.1. Existing routes, schedules, API keys, GPS preferences and notification settings carry over.
+**New in v1.2.2** · In [Home and Near Me route checks](#check-a-destination), tap a numbered marker or red road section to see its traffic delay. [Nearby closures the route avoids](#nearby-road-closures) still appear in dashed amber.
+
+Update the integration, restart Home Assistant and reload each dashboard or Companion App frontend. Check the card footer for v1.2.2. Existing routes, schedules, API keys, GPS preferences and notification settings carry over.
 
 ### Choose the appearance
 
@@ -116,6 +118,8 @@ Open the configured Home Assistant HTTPS address in Safari on the affected Wi-Fi
 3. Select **Check route**. Review distance, travel time, arrival and delay. The map marks the start and destination with A and B. Numbered markers and red segments match **On this route**. Select an issue to zoom to it.
 4. **Recheck** requests the route again, using the latest available phone fix when applicable. Identical requests can reuse the route cache for the configured routes interval. **Close route** returns to the map. Checking a route does not save a commute or create notifications.
 
+In **Home** and **Near Me**, tap a **numbered marker** or a **red section** to see the incident type, distance from the start and estimated delay for that section. For example, a popup might show **Congestion · 13.4 km from start** and **+2.9 min delay**. **No delay** means TomTom reported zero for that section. **Delay unavailable** means no estimate was supplied. The route summary shows the delay for the whole trip.
+
 **Save a favourite** · Choose a search result, coordinates or a map point and tap **Save favourite**. Give it a name. Tap the saved name below the search box to reuse it from Home or GPS. Select it and tap **Remove favourite** to delete it. Only the name and destination coordinates are saved, in this browser’s local storage for the current Home Assistant account and site. The starting location is never saved with it. Favourites do not sync across devices or server addresses. Clearing site data removes them. Avoid saving private places on shared devices. Choose **Route here** in Home for a scheduled, shared route.
 
 **On this route** uses [TomTom traffic sections](https://docs.tomtom.com/routing-api/documentation/tomtom-maps/v1/calculate-route) on the primary route, including portions beyond the monitoring radius. It excludes parallel roads, alternatives and closures the calculated route avoids. Issues can include congestion, roadworks, closures or other hazards. Distances from the start follow the route geometry. An empty list means TomTom supplied no traffic sections. Check the timestamp before relying on a snapshot.
@@ -153,7 +157,7 @@ Home Assistant checks the phone every minute outside quiet hours when proximity 
 
 Use Home Assistant Core 2026.4 or later with the frontend enabled. The local smoke test targets Core 2026.12.2. Back up your configuration before upgrading.
 
-1. Extract the installation ZIP (for example, `ha-motor-traffic-watch-za-v1.2.1.zip`) from [GitHub Releases](https://github.com/skstussy/ha-motor-traffic-watch-za/releases) or your local build into your Home Assistant configuration directory. You should have `/config/custom_components/motor_traffic_watch_za/manifest.json`. Restart Home Assistant.
+1. Extract the installation ZIP (for example, `ha-motor-traffic-watch-za-v1.2.2.zip`) from [GitHub Releases](https://github.com/skstussy/ha-motor-traffic-watch-za/releases) or your local build into your Home Assistant configuration directory. You should have `/config/custom_components/motor_traffic_watch_za/manifest.json`. Restart Home Assistant.
 2. Follow [Set up TomTom for free](#set-up-tomtom-for-free) to configure the integration and add the card.
 
 ### HACS custom repository

@@ -175,7 +175,7 @@ try {
         roads: { N1: 4, N2: 3 },
       },
       history: true,
-      version: "1.2.1",
+      version: "1.2.2",
       incidents_at: now,
       camera_access: true,
       closures: {
@@ -257,7 +257,7 @@ try {
                       kind: "Congestion",
                       line: routes[0].line.slice(1, 4),
                       point: routes[0].line[1],
-                      delay: 7,
+                      delay: 2.9,
                       start_km: 3.4,
                     },
                   ],
@@ -621,10 +621,11 @@ try {
     );
     assert.equal(await page.locator("details").count(), 0);
     assert.equal(await page.locator(".pin").count(), 3);
-    await page
-      .getByText(/3.4 km from start/)
-      .first()
-      .waitFor();
+    const issue = page.locator('[data-do="hazard:0"]');
+    assert.match(
+      await issue.innerText(),
+      /3\.4 km from start · 2\.9 min delay/,
+    );
     await checkLayout();
     const notice = page.locator(".avoidance");
     assert.match(await notice.innerText(), /M48/);
@@ -638,6 +639,30 @@ try {
       await page.locator(".avoided-section").getAttribute("stroke-dasharray"),
     );
     await click("hazard:0");
+    const marker = page.locator('.leaflet-marker-icon[title="1"]');
+    const popup = page.locator(".leaflet-popup-content");
+    const checkPopup = async (target, delay) => {
+      await target.click();
+      await popup.waitFor();
+      assert.equal(
+        await popup.innerText(),
+        "Congestion · 3.4 km from start\n" + delay,
+      );
+      await page.locator(".leaflet-popup-close-button").click();
+      await popup.waitFor({ state: "detached" });
+    };
+    await checkPopup(marker, "+2.9 min delay");
+    await checkPopup(page.locator('path[stroke="#d93845"]'), "+2.9 min delay");
+    for (const [delay, label] of [
+      [0, "No delay"],
+      [null, "Delay unavailable"],
+    ]) {
+      await page.evaluate((value) => {
+        card.preview.hazards[0].delay = value;
+        card.draw();
+      }, delay);
+      await checkPopup(marker, label);
+    }
     await click("avoided:0");
     assert.ok(
       await page.evaluate(
