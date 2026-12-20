@@ -2,6 +2,10 @@
 
 # Motor Traffic Watch ZA
 
+<p align="center">
+  <strong>☕ Tip Me</strong> · <a href="https://ko-fi.com/skstussy43571">Ko-fi</a> · <a href="https://www.paypal.com/donate/?hosted_button_id=G2PU9CH6A53HU">PayPal</a>
+</p>
+
 A South African commuting dashboard and background road monitor for Home Assistant. Save a journey, sample a busy interchange, and get a Companion notification when a disruption could affect your drive.
 
 [Dashboard and themes](#dashboard-and-themes) · [Near Me and route checks](#near-me-and-route-checks) · [Free TomTom setup](#set-up-tomtom-for-free) · [i-TRAFFIC key and cameras](#request-an-i-traffic-key-and-camera-permission) · [User manual](docs/guide.md) · [Providers and costs](docs/providers.md) · [Troubleshooting](docs/troubleshooting.md) · [MIT licence](LICENSE)
@@ -304,3 +308,7 @@ python tools/release.py
 The Core smoke test boots a temporary configuration on localhost port 18138. No credentials are needed. API tests use simulated responses. The browser suite checks three incidents from both Home and GPS, including each popup, the whole-trip delay and crowded markers. To refresh screenshots set the environment variable `SCREENSHOTS=1` when running the browser tests. This enables network access to OSM tiles. The release script checks the component version and archive integrity, then writes the installation ZIP, source ZIP and checksums to `dist/`. GitHub Actions also runs hassfest and HACS checks, which require a published repository with appropriate metadata.
 
 The project uses [Leaflet](https://leafletjs.com/) under its [BSD licence](custom_components/motor_traffic_watch_za/www/LEAFLET-LICENSE.txt). Geography © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Provider content remains subject to its own terms.
+
+<p align="center">
+  <strong>☕ Tip Me</strong> · <a href="https://ko-fi.com/skstussy43571">Ko-fi</a> · <a href="https://www.paypal.com/donate/?hosted_button_id=G2PU9CH6A53HU">PayPal</a>
+</p>
