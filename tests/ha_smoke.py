@@ -168,6 +168,7 @@ async def run(path):
         )
         reverse = dict(closure, id="tt2", line=line[::-1], point=line[-1], endpoints=["B", "A"])
         c.tom.nearby = AsyncMock(return_value=[closure, reverse])
+        c.client.success["Incidents"] = time.time()
         await c.async_refresh()
         await hass.async_block_till_done()
         state = hass.states.get(sensor)
@@ -175,6 +176,8 @@ async def run(path):
         assert state.attributes["reports"] == 2
         assert state.attributes["additional_reports"] == 1
         assert len(c.data["events"]) == 2
+        assert c.data["incidents_at"] == c.client.success["Incidents"]
+        assert {e["section_index"] for e in c.data["events"]} == {0}
         assert state.attributes["probable_sections"] == 1
         c.cfg["certain_closures_only"] = True
         await c.async_refresh()
@@ -258,6 +261,8 @@ async def run(path):
         assert near["center"] == line[1] and near["radius"] == 3
         assert near["events"][0]["km"] == 0
         assert near["closures"]["sections"] == 1
+        assert near["incidents_at"] == near["last"] == home_payload["incidents_at"]
+        assert {e["section_index"] for e in near["events"]} == {0}
         for invalid in (True, "10", 0, 46, 2.5):
             await command.__wrapped__(hass, conn, dict(near_msg, item={"radius": invalid}))
             assert conn.send_error.call_args.args[1] == "invalid"

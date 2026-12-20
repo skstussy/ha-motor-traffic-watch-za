@@ -416,6 +416,29 @@ section > .row:first-child {
 .journey {
   margin-top: 14px;
 }
+.avoidance {
+  padding: 14px;
+  border-inline-start: 4px solid var(--amber);
+  border-radius: min(10px, var(--radius));
+  background: color-mix(in srgb, var(--amber) 8%, var(--panel));
+}
+.avoidance h3 {
+  color: var(--amber);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+.avoidance .item .grow {
+  flex-basis: min(200px, 100%);
+}
+.avoidance .item span + span {
+  font-size: 13px;
+  color: var(--muted);
+}
+.avoidance > small {
+  margin-top: 10px;
+}
 .journey .item {
   justify-content: space-between;
   flex-wrap: wrap;

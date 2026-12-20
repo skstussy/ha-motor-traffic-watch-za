@@ -1,3 +1,4 @@
+import "./avoidance.mjs";
 import { chromium } from "playwright-core";
 import fs from "node:fs";
 import assert from "node:assert/strict";
@@ -174,7 +175,8 @@ try {
         roads: { N1: 4, N2: 3 },
       },
       history: true,
-      version: "1.2.0",
+      version: "1.2.1",
+      incidents_at: now,
       camera_access: true,
       closures: {
         sections: 0,
@@ -227,6 +229,7 @@ try {
             accuracy: 22,
             checked: now,
             last: now,
+            incidents_at: now,
             provider: "tomtom",
             notifications: !window.previewAlertsOff,
             covered: true,
@@ -246,15 +249,19 @@ try {
         if (msg.action === "check_route")
           return {
             ...routes[0],
-            hazards: [
-              {
-                kind: "Congestion",
-                line: routes[0].line.slice(1, 4),
-                point: routes[0].line[1],
-                delay: 7,
-                start_km: 3.4,
-              },
-            ],
+            ...(window.clearRoute
+              ? { hazards: [], traffic_delay: 0 }
+              : {
+                  hazards: [
+                    {
+                      kind: "Congestion",
+                      line: routes[0].line.slice(1, 4),
+                      point: routes[0].line[1],
+                      delay: 7,
+                      start_km: 3.4,
+                    },
+                  ],
+                }),
           };
         if (msg.action === "route")
           data.routes.push({
@@ -585,6 +592,26 @@ try {
     await page.locator("[name=query]").fill("Airport");
     await page.locator("#search button").click();
     await click("found:0");
+    await page.evaluate(() => {
+      const area = card.nearMode ? card.nearData : card.data;
+      area.events.push({
+        id: "tt-closed",
+        kind: "Road closure",
+        road: "M48",
+        location: "N7 → St John's Road",
+        section_index: 24,
+        source: "TomTom",
+        status: "Present",
+        section_confidence: "certain",
+        verification: "certain",
+        line: [
+          [-33.909, 18.47],
+          [-33.909, 18.48],
+        ],
+        point: [-33.909, 18.47],
+        km: 1.8,
+      });
+    });
     await click("check");
     await page.getByText("On this route · 1").waitFor();
     assert.equal(await page.evaluate(() => window.last.item.origin), origin);
@@ -599,7 +626,44 @@ try {
       .first()
       .waitFor();
     await checkLayout();
+    const notice = page.locator(".avoidance");
+    assert.match(await notice.innerText(), /M48/);
+    assert.match(await notice.innerText(), /N7 → St John's Road/);
+    assert.match(
+      await notice.innerText(),
+      origin === "gps" ? /Near Me reports/ : /Home reports/,
+    );
+    assert.equal(await page.locator(".avoided-section").count(), 1);
+    assert.ok(
+      await page.locator(".avoided-section").getAttribute("stroke-dasharray"),
+    );
     await click("hazard:0");
+    await click("avoided:0");
+    assert.ok(
+      await page.evaluate(
+        () =>
+          card.map.getBounds().contains(card.preview.avoided[0].line[0]) &&
+          card.map
+            .getBounds()
+            .contains(card.preview.line[card.preview.avoided[0].segment]),
+      ),
+    );
+    await page.evaluate(() => (window.clearRoute = true));
+    await click("check");
+    await page.getByText("On this route · 0").waitFor();
+    await page.getByText("No delay", { exact: true }).waitFor();
+    await notice.getByText("Nearby road closure", { exact: true }).waitFor();
+    if (origin === "home" && (shots || process.env.SCREENSHOTS === "avoidance"))
+      await notice.screenshot({ path: "docs/avoidance.png" });
+    assert.equal(await page.locator(".pin").count(), 2);
+    await checkLayout();
+    await page.evaluate(() => {
+      window.clearRoute = false;
+      (card.nearMode ? card.nearData : card.data).events.pop();
+    });
+    await click("check");
+    assert.equal(await notice.count(), 0);
+    assert.equal(await page.locator(".avoided-section").count(), 0);
     await click("cleartrip");
   };
   await lookup("gps");

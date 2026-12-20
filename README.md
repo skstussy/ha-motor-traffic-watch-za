@@ -21,7 +21,7 @@ The map and route editor work without credentials. For live services supply your
 
 ## Dashboard and themes
 
-**New in v1.2.0** · The card follows your selected Home Assistant theme by default. Update the integration, restart Home Assistant and reload each dashboard or Companion App frontend. Check the card footer for v1.2.0. Existing routes, schedules, API keys, GPS preferences and notification settings carry over.
+**New in v1.2.1** · Route checks now [show nearby closures the suggested route avoids](#nearby-road-closures). The card follows your selected Home Assistant theme by default. Update the integration, restart Home Assistant and reload each dashboard or Companion App frontend. Check the card footer for v1.2.1. Existing routes, schedules, API keys, GPS preferences and notification settings carry over.
 
 ### Choose the appearance
 
@@ -118,7 +118,23 @@ Open the configured Home Assistant HTTPS address in Safari on the affected Wi-Fi
 
 **Save a favourite** · Choose a search result, coordinates or a map point and tap **Save favourite**. Give it a name. Tap the saved name below the search box to reuse it from Home or GPS. Select it and tap **Remove favourite** to delete it. Only the name and destination coordinates are saved, in this browser’s local storage for the current Home Assistant account and site. The starting location is never saved with it. Favourites do not sync across devices or server addresses. Clearing site data removes them. Avoid saving private places on shared devices. Choose **Route here** in Home for a scheduled, shared route.
 
-The preview uses [TomTom traffic sections](https://docs.tomtom.com/routing-api/documentation/tomtom-maps/v1/calculate-route) on the primary route, including portions beyond the monitoring radius. It excludes parallel roads, alternatives and closures the calculated route avoids. Issues can include congestion, roadworks, closures or other hazards. Distances from the start follow the route geometry. An empty list means TomTom supplied no traffic sections. Check the timestamp before relying on a snapshot.
+**On this route** uses [TomTom traffic sections](https://docs.tomtom.com/routing-api/documentation/tomtom-maps/v1/calculate-route) on the primary route, including portions beyond the monitoring radius. It excludes parallel roads, alternatives and closures the calculated route avoids. Issues can include congestion, roadworks, closures or other hazards. Distances from the start follow the route geometry. An empty list means TomTom supplied no traffic sections. Check the timestamp before relying on a snapshot.
+
+### Nearby road closures
+
+In **Home → Live Traffic** or **Near Me**, choose a destination and select **Check route**. Look below **On this route** for an amber **Nearby road closure** message. A trip with zero on-route incidents can still show this notice, illustrated here with test data.
+
+![Example of a nearby M48 closure shown separately from the route’s incident count](docs/avoidance.png)
+
+Select a listed road to see the **dashed amber** closed section alongside the closest part of the **blue** route. **Recenter** restores the full route. The distance is the approximate shortest gap between the two mapped lines. Red segments and numbered markers remain reserved for issues on the route. Avoided closures add nothing to the incident count or delay.
+
+The card uses the incident reports already loaded for the displayed Home or Near Me radius. It compares them with the suggested route, even if you choose a different start in **From**. This comparison uses no additional provider requests and sends no notifications.
+
+- Only full road closures TomTom marks **certain** and **present** with usable road geometry qualify. Reports for the same section are grouped. Probable-only closures, lane restrictions and point-only reports are excluded.
+- The closest gap must exceed 250 m and be at most 2 km or one quarter of the trip length, whichever is smaller. The card skips sections that touch or cross the route, fall inside that 250 m buffer or share an ID with an on-route issue.
+- The comparison uses the report time shown in the message. **Recheck** recalculates against the displayed snapshot. If the feed is unavailable or older than the configured incident interval at check time, the message is omitted. Select **Close route** to resume area updates.
+
+This is a comparison of mapped locations. TomTom does not tell the card why it chose a route. An absent message cannot establish that all roads are open.
 
 ### Optional proximity notifications
 
@@ -137,7 +153,7 @@ Home Assistant checks the phone every minute outside quiet hours when proximity 
 
 Use Home Assistant Core 2026.4 or later with the frontend enabled. The local smoke test targets Core 2026.12.2. Back up your configuration before upgrading.
 
-1. Extract the installation ZIP (for example, `ha-motor-traffic-watch-za-v1.2.0.zip`) from [GitHub Releases](https://github.com/skstussy/ha-motor-traffic-watch-za/releases) or your local build into your Home Assistant configuration directory. You should have `/config/custom_components/motor_traffic_watch_za/manifest.json`. Restart Home Assistant.
+1. Extract the installation ZIP (for example, `ha-motor-traffic-watch-za-v1.2.1.zip`) from [GitHub Releases](https://github.com/skstussy/ha-motor-traffic-watch-za/releases) or your local build into your Home Assistant configuration directory. You should have `/config/custom_components/motor_traffic_watch_za/manifest.json`. Restart Home Assistant.
 2. Follow [Set up TomTom for free](#set-up-tomtom-for-free) to configure the integration and add the card.
 
 ### HACS custom repository

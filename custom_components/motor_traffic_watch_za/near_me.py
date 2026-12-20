@@ -235,6 +235,7 @@ class NearMe:
                 provider=self.cfg["incidents"],
                 checked=ts,
                 last=at,
+                incidents_at=at,
                 notifications=self.cfg["near_alerts"],
                 notice=self.notice,
             )

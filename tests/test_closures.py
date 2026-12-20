@@ -105,6 +105,9 @@ def test_certain_only_separates_sections_without_losing_reports():
         None,
     ]
     assert classified[0]["verification"] == "probable"
+    assert classified[0]["section_index"] == classified[1]["section_index"]
+    assert classified[0]["section_index"] != classified[2]["section_index"]
+    assert "section_index" not in classified[-1]
     assert events == saved
     assert closure_snapshot(events)[0]["counted_sections"] == 3
     assert closure_snapshot(events[::-1], True)[0] == summary

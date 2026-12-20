@@ -25,6 +25,8 @@ The Home header shows time since the last coordinator check. Hover over the upda
 | Dark red | Severe | 1.80× or more, closed segment or zero reported speed |
 | Grey | Unknown | Missing baseline or unavailable sample |
 
+In a one-off route preview, [Nearby road closures](../README.md#nearby-road-closures) lists confirmed closed sections away from the suggested route. Tap a road to compare its dashed amber line with the blue route. The red sections and delay totals describe the primary route only.
+
 Route colours are journey averages. Dashed paths are alternatives when offered. Segment colours compare free-flow speed with current speed. A sample near a junction can snap to a parallel road. Inspect the highlighted geometry. Unknown routes without geometry may have only a grey destination pin.
 
 ## My Routes

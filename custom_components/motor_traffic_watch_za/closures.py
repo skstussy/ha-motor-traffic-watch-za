@@ -79,14 +79,19 @@ def closure_snapshot(events, certain_only=False):
     classified = list(events)
     levels = {"certain": 0, "probable": 0, "other": 0}
     confidence = {i: str(events[i].get("verification", "")).strip().casefold() for i in closures}
-    for group in groups:
+    for section_index, group in enumerate(groups):
         values = {confidence[i] for i in group}
         level = (
             "certain" if "certain" in values else "probable" if "probable" in values else "other"
         )
         levels[level] += 1
         for i in group:
-            classified[i] = {**events[i], "section_confidence": level}
+            # A snapshot-local key lets the card compare both directions once.
+            classified[i] = {
+                **events[i],
+                "section_confidence": level,
+                "section_index": section_index,
+            }
 
     summary = {
         "certain_only": certain_only,

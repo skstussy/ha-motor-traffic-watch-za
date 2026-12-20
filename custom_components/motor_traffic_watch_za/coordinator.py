@@ -215,6 +215,7 @@ class TrafficCoordinator(DataUpdateCoordinator):
             home=home,
             radius=radius,
             events=display_events,
+            incidents_at=self.client.success.get("Incidents") if covered else None,
             covered=covered,
             closures=closures,
             routes=routes,

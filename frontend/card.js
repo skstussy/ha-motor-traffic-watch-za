@@ -1,4 +1,5 @@
 import L from "leaflet";
+import { avoidedClosures } from "./avoidance.js";
 import leaflet from "leaflet/dist/leaflet.css";
 import css from "./style.css";
 import mark from "./mark.svg";
@@ -636,7 +637,14 @@ class TrafficCard extends HTMLElement {
             near_view: this.nearMode && !document.hidden,
           });
           if (token !== this.revision || !this.isConnected) return;
-          this.preview = trip;
+          const area = this.nearMode ? this.nearData : d;
+          const interval = d.usage?.find(
+            (v) => v.name === "Incidents",
+          )?.interval;
+          this.preview = {
+            ...trip,
+            avoided: avoidedClosures(trip, area, Date.now() / 1000, interval),
+          };
           this.view = null;
           this.render();
         } finally {
@@ -656,9 +664,17 @@ class TrafficCard extends HTMLElement {
         await this.read();
         return;
       }
-      if (act === "hazard") {
-        const h = this.preview.hazards[k];
-        this.map.fitBounds(h.line, { maxZoom: 15, padding: [30, 30] });
+      if (act === "hazard" || act === "avoided") {
+        const h = (
+          act === "hazard" ? this.preview.hazards : this.preview.avoided
+        )[k];
+        const bounds = L.latLngBounds(h.line);
+        if (act === "avoided") {
+          bounds
+            .extend(this.preview.line[h.segment])
+            .extend(this.preview.line[h.segment + 1]);
+        }
+        this.map.fitBounds(bounds, { maxZoom: 15, padding: [30, 30] });
         this.map.getContainer().scrollIntoView({ block: "center" });
         return;
       }
@@ -1016,6 +1032,16 @@ class TrafficCard extends HTMLElement {
         .join("") || empty("Track a highway, local road or interchange.")
     );
   }
+  avoidancePanel(avoided) {
+    if (!avoided.length) return "";
+    const area = this.nearMode ? this.nearData : this.data;
+    return `<aside class="avoidance" aria-label="Nearby road closures">
+      <h3>${ico(18)} ${avoided.length === 1 ? "Nearby road closure" : "Nearby road closures · " + avoided.length}</h3>
+      <p>${avoided.length === 1 ? "Your suggested route avoids this reported section." : "Your suggested route avoids these reported sections."}</p>
+      ${avoided.map((e, i) => button("avoided:" + i, `<span class="grow"><b>${esc(e.road)}</b>${e.location && e.location !== e.road ? `<small>${esc(e.location)}</small>` : ""}</span><span>≈ ${e.km.toFixed(1)} km from route</span>${ico(1)}`, "item")).join("")}
+      <small>TomTom · Certain closures · ${this.nearMode ? "Near Me" : "Home"} reports at ${time(area.incidents_at)} SAST. Select a road to see the dashed amber section. TomTom does not specify why it chose this route.</small>
+    </aside>`;
+  }
   tripPanel() {
     const trip = this.preview;
     return `<div class="stack journey">
@@ -1025,7 +1051,8 @@ class TrafficCard extends HTMLElement {
       <small>TomTom Routing · ${time(trip.at, true)} SAST · Snapshot of the primary route</small>
       <h3>On this route · ${trip.hazards.length}</h3>
       ${trip.hazards.map((h, i) => button("hazard:" + i, `<b>${i + 1} · ${esc(h.kind)}</b><span>${h.start_km} km from start${h.delay != null ? " · " + mins(h.delay) + " delay" : ""}</span>`, "item")).join("") || empty("TomTom reported no traffic sections on this route.")}
-      <small>Only issues assigned to the suggested route are shown. Nearby roads and closures the route avoids are excluded.</small>
+      <small>Only traffic sections assigned to the suggested route count here.</small>
+      ${this.avoidancePanel(trip.avoided)}
     </div>`;
   }
   get favouritesKey() {
@@ -1373,6 +1400,18 @@ class TrafficCard extends HTMLElement {
         .addTo(group);
     if (this.preview) {
       const trip = this.preview;
+      for (const e of trip.avoided) {
+        L.polyline(e.line, {
+          color: "#f6ab27",
+          weight: 6,
+          dashArray: "9 7",
+          className: "avoided-section",
+        })
+          .bindPopup(
+            `<b>${esc(e.road)}</b><br>${esc(e.location)}<br>Reported closed · Off route`,
+          )
+          .addTo(group);
+      }
       L.polyline(trip.line, { color: "#258aff", weight: 6 }).addTo(group);
       pin(
         trip.line[0],
